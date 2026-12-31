@@ -27,6 +27,7 @@ import {
   stepsFor,
   untouched,
 } from "./onboarding";
+import { ProfileChoice } from "./Quality";
 import { SettingsPage } from "./Setting";
 import { SubtitleSites, useSubtitlesWork } from "./SubtitleSearch";
 import { TrackersTab } from "./Trackers";
@@ -74,6 +75,7 @@ const Downloads = ({ ways }: { ways: Ways }) => {
   return (
     <>
       <IndexersTab onList={(list) => setSome(list.length > 0)} />
+      <ProfileChoice />
       <Disclosure>
         <DisclosureTrigger>{msg.trackers()}</DisclosureTrigger>
         <DisclosureContent className="space-y-4 pt-4">

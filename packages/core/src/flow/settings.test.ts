@@ -124,7 +124,6 @@ test("every key of the schema is settable here, or listed with where it is", () 
 test("every key has a field in the web app's settings", () => {
   // What the pages put into a key they build.
   const parts: Record<string, string[]> = {
-    IN_USE: ["enrich.subtitles.providers"],
     OIDC: ["auth.oidc"],
     SCIM: ["auth.scim"],
     at: ["auth.oidc", "auth.scim"],
@@ -139,9 +138,10 @@ test("every key has a field in the web app's settings", () => {
   const fields = readdirSync(pages)
     .filter((f) => f.endsWith(".tsx"))
     .map((f) => readFileSync(join(pages, f), "utf8"))
-    // A field's own key, or the ones a service in Services.tsx gets a field for.
+    // A field's own key, or those of Services.tsx: the list in use, and the keys a service gets a field for.
     .flatMap((page) => [
       ...page.matchAll(/\bk=(?:"([^"]+)"|\{`([^`]+)`\}|\{(\w+)\})/g),
+      ...page.matchAll(/\bIN_USE = "([^"]+)"/g),
       ...[...page.matchAll(/\bkeys: \[([^\]]+)\]/g)].flatMap(([list]) => [...list.matchAll(/"([^"]+)"|`([^`]+)`/g)]),
     ])
     .flatMap(([, plain, built, name]) => expand(plain ?? built ?? `\${${name}}`));

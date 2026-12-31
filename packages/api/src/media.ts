@@ -223,7 +223,7 @@ export const media = (
     watched.delete(id);
     indexes.delete(id);
     reads.forget(id);
-    for (const r of w?.readers ?? []) void r.close();
+    for (const r of w?.readers ?? []) void r.close().catch(() => {});
   };
   const sweep = () => {
     if (watched.size === 0) {
@@ -809,7 +809,7 @@ export const media = (
     running.add(proc);
     const stop = () => proc.kill();
     signal?.addEventListener("abort", stop, { once: true });
-    void proc.exited.then((code) => {
+    void fromSafe(proc.exited).map((code) => {
       running.delete(proc);
       signal?.removeEventListener("abort", stop);
       const ms = Math.round(performance.now() - start);
@@ -819,9 +819,9 @@ export const media = (
       if (failed) span.setStatus({ code: SpanStatusCode.ERROR, message: `${name} exited ${code}` });
       span.end();
       if (failed)
-        void new Response(proc.stderr)
-          .text()
-          .then((e) => log.warn(`${name} failed`, { scope: SCOPE, pid: proc.pid, code, ms, stderr: e.trim() }));
+        void fromSafe(new Response(proc.stderr).text().catch(() => "")).map((e) =>
+          log.warn(`${name} failed`, { scope: SCOPE, pid: proc.pid, code, ms, stderr: e.trim() }),
+        );
       else log.debug("spawn.exit", { scope: SCOPE, pid: proc.pid, code, ms, killed: proc.killed });
     });
     return proc;

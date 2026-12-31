@@ -1,11 +1,12 @@
 //! The integrated server: the regular `skoop` binary run as a child of the app,
-//! in the app's own platform dirs, listening on loopback unless TVs on the
-//! network are allowed in.
+//! in the app's own platform dirs, listening on every interface so that TVs on the
+//! network find it. Until it has an owner, only its setup code makes one.
 
 use std::fs::{self, File};
+use std::io::{ErrorKind, Seek, SeekFrom, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -15,6 +16,8 @@ use url::{Host, Url};
 // The daemon's exit code when its listen address is in use: EXIT.taken in
 // packages/cli/src/main.ts.
 const TAKEN: i32 = 4;
+
+const LOGS_KEPT: usize = 5;
 
 pub struct Sidecar {
     child: Child,
@@ -62,8 +65,39 @@ impl Dirs {
         })
     }
 
+    pub fn logs(&self) -> &Path {
+        &self.log
+    }
+
     fn daemon_log(&self) -> PathBuf {
         self.log.join("daemon.log")
+    }
+
+    // An empty `<name>.log`, with those before it kept as `<name>.1.log` and up.
+    pub fn new_log(&self, name: &str) -> Result<File, String> {
+        let file = |n: usize| match n {
+            0 => self.log.join(format!("{name}.log")),
+            n => self.log.join(format!("{name}.{n}.log")),
+        };
+        fs::create_dir_all(&self.log).map_err(|e| format!("{}: {e}", self.log.display()))?;
+        for n in (0..LOGS_KEPT).rev() {
+            if let Err(e) = retried(|| fs::rename(file(n), file(n + 1)))
+                && e.kind() != ErrorKind::NotFound
+            {
+                eprintln!("{}: {e}", file(n).display());
+            }
+        }
+        // Added to when it could not be moved away.
+        retried(|| {
+            let mut log = File::options()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(file(0))?;
+            log.seek(SeekFrom::End(0))?;
+            Ok(log)
+        })
+        .map_err(|e| format!("{}: {e}", file(0).display()))
     }
 
     // Where Start fresh puts the library: <Videos>/Skoop/{Movies,Series}.
@@ -88,15 +122,56 @@ impl Dirs {
              # Skoop configuration, written by the Skoop app; the schema above names every other key.\n\n\
              [clients.builtin]\ndownload_dir = {download_dir}\n"
         );
-        fs::write(&file, toml).map_err(|e| format!("{}: {e}", file.display()))?;
+        replace(&file, toml.as_bytes())?;
         // It will hold API keys and passwords, as `skoop init`'s does.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&file, fs::Permissions::from_mode(0o600));
+            if let Err(e) = fs::set_permissions(&file, fs::Permissions::from_mode(0o600)) {
+                eprintln!("{}: {e}", file.display());
+            }
         }
         Ok(())
     }
+}
+
+// Windows refuses a file for the moment that a virus scanner or a backup has it.
+fn retried<T>(ask: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
+    // Access denied, a sharing violation and a lock violation.
+    let held = |e: &std::io::Error| {
+        e.kind() == ErrorKind::ResourceBusy
+            || cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33))
+    };
+    for _ in 0..10 {
+        match ask() {
+            Err(e) if held(&e) => sleep(Duration::from_millis(50)),
+            answer => return answer,
+        }
+    }
+    ask()
+}
+
+// Nothing when there is none.
+fn read(file: &Path) -> Option<String> {
+    retried(|| fs::read_to_string(file))
+        .inspect_err(|e| {
+            if e.kind() != ErrorKind::NotFound {
+                eprintln!("{}: {e}", file.display());
+            }
+        })
+        .ok()
+}
+
+// Renamed into place, so that a crash halfway leaves the file as it was.
+fn replace(file: &Path, bytes: &[u8]) -> Result<(), String> {
+    let new = file.with_added_extension("new");
+    retried(|| {
+        let mut writing = File::create(&new)?;
+        writing.write_all(bytes)?;
+        writing.sync_all()
+    })
+    .and_then(|_| retried(|| fs::rename(&new, file)))
+    .map_err(|e| format!("{}: {e}", file.display()))
 }
 
 // A folder of existing media, read the way `skoop init` guesses a library
@@ -172,7 +247,7 @@ fn same_volume(a: &Path, b: &Path) -> bool {
 // The Skoop servers announcing themselves on the network, as `skoop servers
 // --json` lists them, but for this app's own.
 pub fn servers(dirs: &Dirs) -> Result<Vec<serde_json::Value>, String> {
-    let own = fs::read_to_string(dirs.data.join("server.id")).unwrap_or_default();
+    let own = read(&dirs.data.join("server.id")).unwrap_or_default();
     Ok(announced()?
         .into_iter()
         .filter(|s| s["id"].as_str().is_none_or(|id| id != own.trim()))
@@ -423,8 +498,6 @@ pub struct Known {
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    // Listen on every interface, so TVs and other devices find the server.
-    pub lan: bool,
     pub told_still_running: bool,
     // The built-in server runs whenever the app does, whichever one the window shows.
     pub builtin: bool,
@@ -439,10 +512,19 @@ impl Settings {
     }
 
     pub fn load(dirs: &Dirs) -> Self {
-        fs::read(Settings::file(dirs))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        let bytes = match retried(|| fs::read(Settings::file(dirs))) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                if e.kind() != ErrorKind::NotFound {
+                    eprintln!("desktop.json: {e}");
+                }
+                return Settings::default();
+            }
+        };
+        serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+            eprintln!("desktop.json: {e}");
+            Settings::default()
+        })
     }
 
     // One at a time, as the tray and the pages each change their own part.
@@ -450,19 +532,15 @@ impl Settings {
         static ONE: Mutex<()> = Mutex::new(());
         let _one = ONE.lock().map_err(|e| e.to_string())?;
         // Not over a file that is there and could not be read.
-        if let Err(e) = fs::read(Settings::file(dirs))
-            && e.kind() != std::io::ErrorKind::NotFound
+        if let Err(e) = retried(|| fs::read(Settings::file(dirs)))
+            && e.kind() != ErrorKind::NotFound
         {
             return Err(format!("desktop.json: {e}"));
         }
         let json =
             serde_json::to_vec_pretty(&to(Settings::load(dirs))).map_err(|e| e.to_string())?;
-        // Renamed into place, so that a crash halfway leaves the list as it was.
-        let new = dirs.data.join("desktop.json.new");
-        fs::create_dir_all(&dirs.data)
-            .and_then(|_| fs::write(&new, json))
-            .and_then(|_| fs::rename(&new, Settings::file(dirs)))
-            .map_err(|e| format!("desktop.json: {e}"))
+        fs::create_dir_all(&dirs.data).map_err(|e| format!("{}: {e}", dirs.data.display()))?;
+        replace(&Settings::file(dirs), &json)
     }
 
     // `asked` is the address it was known by until now, which may redirect to
@@ -532,29 +610,32 @@ fn name_in(url: &str) -> String {
 
 impl Sidecar {
     pub fn start(dirs: Dirs) -> Result<Self, String> {
-        for dir in [&dirs.config, &dirs.data, &dirs.log] {
+        for dir in [&dirs.config, &dirs.data] {
             fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         downloads(&dirs.data)?;
         dirs.write_config()?;
-        let log = File::create(dirs.daemon_log()).map_err(|e| format!("daemon.log: {e}"))?;
-        let host = if Settings::load(&dirs).lan {
-            Ipv4Addr::UNSPECIFIED
-        } else {
-            Ipv4Addr::LOCALHOST
-        };
+        let log = dirs
+            .new_log("daemon")
+            .inspect_err(|e| eprintln!("the server runs without a log: {e}"))
+            .ok();
+        let host = Ipv4Addr::UNSPECIFIED;
         let remembered = dirs.data.join("desktop.port");
-        let last = fs::read_to_string(&remembered)
-            .ok()
-            .and_then(|s| s.trim().parse().ok());
+        let last = read(&remembered).and_then(|s| s.trim().parse().ok());
         for port in ports(last).filter_map(|p| free(host, p)) {
+            // Past what was added when the one before ended.
+            if let Some(Err(e)) = log.as_ref().map(|mut log| log.seek(SeekFrom::End(0))) {
+                eprintln!("daemon.log: {e}");
+            }
             let mut sidecar = Sidecar {
-                child: spawn(&dirs, host, port, &log)?,
+                child: spawn(&dirs, host, port, log.as_ref())?,
                 url: format!("http://127.0.0.1:{port}"),
                 dirs: dirs.clone(),
             };
             if sidecar.wait_healthy(Duration::from_secs(30))? {
-                let _ = fs::write(&remembered, port.to_string());
+                if let Err(e) = replace(&remembered, port.to_string().as_bytes()) {
+                    eprintln!("{e}");
+                }
                 return Ok(sidecar);
             }
         }
@@ -564,15 +645,17 @@ impl Sidecar {
         ))
     }
 
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
     pub fn running(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
     }
 
     // Present only while the install has no owner; see core paths.setupCode.
     pub fn setup_code(&self) -> Option<String> {
-        fs::read_to_string(self.dirs.data.join("setup.code"))
-            .ok()
-            .map(|s| s.trim().to_string())
+        read(&self.dirs.data.join("setup.code")).map(|s| s.trim().to_string())
     }
 
     // False when the port turned out to be another server's: the daemon says so
@@ -607,12 +690,32 @@ impl Sidecar {
 }
 
 impl Drop for Sidecar {
+    fn drop(&mut self) {
+        let by_itself = !self.running();
+        let status = self
+            .stop()
+            .map_or_else(|e| e.to_string(), |status| status.to_string());
+        let how = if by_itself {
+            "ended by itself"
+        } else {
+            "stopped"
+        };
+        let line = format!("skoop-desktop: the server {how} ({status})");
+        eprintln!("{line}");
+        let log = || File::options().append(true).open(self.dirs.daemon_log());
+        if let Err(e) = retried(log).and_then(|mut log| writeln!(log, "{line}")) {
+            eprintln!("daemon.log: {e}");
+        }
+    }
+}
+
+impl Sidecar {
     // Asked to stop first, by EOF on its stdin (it is --attached) and on Unix
     // SIGTERM, so the daemon closes its database and torrent session.
-    fn drop(&mut self) {
+    fn stop(&mut self) -> std::io::Result<ExitStatus> {
         // Once reaped, its pid may be another process's.
-        if matches!(self.child.try_wait(), Ok(Some(_))) {
-            return;
+        if let Some(status) = self.child.try_wait()? {
+            return Ok(status);
         }
         drop(self.child.stdin.take());
         #[cfg(unix)]
@@ -621,13 +724,13 @@ impl Drop for Sidecar {
         }
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
-            if matches!(self.child.try_wait(), Ok(Some(_))) {
-                return;
+            if let Some(status) = self.child.try_wait()? {
+                return Ok(status);
             }
             sleep(Duration::from_millis(100));
         }
         let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.child.wait()
     }
 }
 
@@ -692,7 +795,11 @@ fn binary() -> PathBuf {
         })
 }
 
-fn spawn(dirs: &Dirs, host: Ipv4Addr, port: u16, log: &File) -> Result<Child, String> {
+fn spawn(dirs: &Dirs, host: Ipv4Addr, port: u16, log: Option<&File>) -> Result<Child, String> {
+    let output = || {
+        log.and_then(|log| log.try_clone().ok())
+            .map_or_else(Stdio::null, Stdio::from)
+    };
     let bin = binary();
     skoop(&bin)
         .args(["daemon", "--attached"])
@@ -704,8 +811,8 @@ fn spawn(dirs: &Dirs, host: Ipv4Addr, port: u16, log: &File) -> Result<Child, St
         .env("SKOOP_DAEMON__LISTEN", format!("{host}:{port}"))
         // Held open for the daemon's lifetime; when this process dies, so does the pipe, and the daemon stops.
         .stdin(Stdio::piped())
-        .stdout(log.try_clone().map_err(|e| e.to_string())?)
-        .stderr(log.try_clone().map_err(|e| e.to_string())?)
+        .stdout(output())
+        .stderr(output())
         .spawn()
         .map_err(|e| format!("{}: {e} (set SKOOP_BIN to the skoop binary)", bin.display()))
 }
@@ -928,13 +1035,73 @@ mod tests {
         assert_eq!(
             Settings::load(&dirs),
             Settings {
-                lan: true,
                 told_still_running: true,
                 builtin: false,
                 servers: known(&[("a", url)]),
                 current: None,
             }
         );
+        let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn earlier_logs_are_kept_up_to_a_limit() {
+        let home = temp("logs");
+        let dirs = Dirs::in_home(home.clone(), home.join("Videos"));
+        for run in 0..LOGS_KEPT + 3 {
+            write!(dirs.new_log("daemon").unwrap(), "{run}").unwrap();
+        }
+        let read = |name: &str| fs::read_to_string(home.join(name)).unwrap();
+        assert_eq!(read("daemon.log"), (LOGS_KEPT + 2).to_string());
+        assert_eq!(read("daemon.1.log"), (LOGS_KEPT + 1).to_string());
+        assert_eq!(fs::read_dir(&home).unwrap().count(), LOGS_KEPT + 1);
+        let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn a_log_that_cannot_be_moved_away_is_added_to() {
+        let home = temp("held");
+        let dirs = Dirs::in_home(home.clone(), home.join("Videos"));
+        // A folder that is not empty takes no file's name.
+        for n in 1..=LOGS_KEPT {
+            fs::create_dir_all(home.join(format!("daemon.{n}.log/x"))).unwrap();
+        }
+        for run in ["one", "two"] {
+            write!(dirs.new_log("daemon").unwrap(), "{run}").unwrap();
+        }
+        let log = fs::read_to_string(home.join("daemon.log")).unwrap();
+        assert_eq!(log, "onetwo");
+        let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn a_file_held_for_a_moment_is_asked_for_again_and_a_missing_one_is_not() {
+        let asked = std::cell::Cell::new(0);
+        let fails = |times: u32, kind: ErrorKind| {
+            asked.set(0);
+            let answer = retried(|| {
+                asked.set(asked.get() + 1);
+                if asked.get() > times {
+                    return Ok(());
+                }
+                Err(kind.into())
+            });
+            (answer.is_ok(), asked.get())
+        };
+        assert_eq!(fails(2, ErrorKind::ResourceBusy), (true, 3));
+        assert_eq!(fails(99, ErrorKind::ResourceBusy), (false, 11));
+        assert_eq!(fails(2, ErrorKind::NotFound), (false, 1));
+    }
+
+    #[test]
+    fn settings_that_cannot_be_written_are_an_error_and_stay_as_they_were() {
+        let home = temp("unwritten");
+        let dirs = Dirs::in_home(home.clone(), home.join("Videos"));
+        let url = "http://a.example";
+        Settings::change(&dirs, |s| s.with_server(url, url, None)).unwrap();
+        fs::create_dir(home.join("desktop.json.new")).unwrap();
+        assert!(Settings::change(&dirs, |s| s.without(url)).is_err());
+        assert_eq!(Settings::load(&dirs).servers, known(&[("a", url)]));
         let _ = fs::remove_dir_all(home);
     }
 
@@ -960,7 +1127,7 @@ mod tests {
         let theirs = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = theirs.local_addr().unwrap().port();
         let mut sidecar = Sidecar {
-            child: spawn(&dirs, Ipv4Addr::LOCALHOST, port, &log).unwrap(),
+            child: spawn(&dirs, Ipv4Addr::LOCALHOST, port, Some(&log)).unwrap(),
             url: format!("http://127.0.0.1:{port}"),
             dirs,
         };

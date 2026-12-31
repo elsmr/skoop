@@ -1,4 +1,5 @@
 import {
+  DEFAULT_PROFILE,
   type Release,
   type Codec,
   type Hdr,
@@ -80,26 +81,25 @@ const UHD_COMPACT: Profile = {
 
 const SMALL: Profile = { ...HD, resolutions: ["720p", "480p"] };
 
+// In the order they are listed wherever one is chosen: the default first.
 export const BUILTINS = {
+  compact: COMPACT,
   uhd: UHD,
   "uhd-sdr": UHD_SDR,
   "uhd-compact": UHD_COMPACT,
   hd: HD,
-  compact: COMPACT,
   "720p": SMALL,
 };
 export const BUILTIN: Record<string, Profile> = BUILTINS;
 // What a person sees where a profile is chosen; the key stays the id.
 export const BUILTIN_LABELS: Record<string, string> = {
+  compact: "Compact 1080p, x265",
   uhd: "4K, HDR preferred",
   "uhd-sdr": "4K, SDR only",
   "uhd-compact": "Compact 4K, x265",
   hd: "1080p",
-  compact: "Compact 1080p, x265",
   "720p": "720p",
 };
-
-export const DEFAULT_PROFILE = "uhd";
 
 // More than any release has, in Mbps.
 const NO_CEILING = 1000;
@@ -139,8 +139,9 @@ export const layer = (base: Profile, over: ProfileLayer | undefined): Profile =>
 
 // A named profile: builtin, or a user profile layered on its `base`. Without
 // one, or with one that names nothing, that is the builtin of the same name,
-// which it takes the place of, else the default. A `base` chain that loops
-// back is unknown.
+// which it takes the place of, else uhd and not
+// DEFAULT_PROFILE, so that a profile already written never changes with the
+// default. A `base` chain that loops back is unknown.
 export const namedProfile = (
   name: string,
   user: Record<string, ProfileLayer>,

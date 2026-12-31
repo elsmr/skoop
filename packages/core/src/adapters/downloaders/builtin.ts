@@ -1,5 +1,6 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { patient, replaceFile } from "../../files";
 import type { TorrentFile as RqbitFile, TorrentStats } from "@skoop/rqbit";
 import * as v from "valibot";
 import { log } from "../../log";
@@ -141,7 +142,8 @@ const peerPort = (file: string): Promise<number> =>
     .then((n) => (Number.isInteger(n) && n > 1024 && n < 65536 ? n : Promise.reject(new Error("no saved port"))))
     .catch(async () => {
       const n = 49152 + Math.floor(Math.random() * (65535 - 49152));
-      await Bun.write(file, `${n}\n`);
+      // One not kept is another port next time, no reason to be without an engine now.
+      await replaceFile(file, `${n}\n`).catch((e: unknown) => log.failure(failure(SCOPE)(e)));
       return n;
     });
 
@@ -338,9 +340,8 @@ export const engine = (
       const keep = async (key: string, source: string | Buffer) => {
         const hex = hexOf(key);
         if (hex === undefined) return;
-        await mkdir(join(stateDir, "torrents"), { recursive: true });
         // A private site's names the user's passkey.
-        await writeFile(keptAt(hex), source, { mode: 0o600 });
+        await replaceFile(keptAt(hex), source, 0o600);
       };
       const kept = async (hex: string): Promise<string | Buffer | undefined> => {
         const file = Bun.file(keptAt(hex));
@@ -354,7 +355,7 @@ export const engine = (
       };
       const forget = async (key: string) => {
         const hex = hexOf(key);
-        if (hex !== undefined) await rm(keptAt(hex), { force: true }).catch(() => undefined);
+        if (hex !== undefined) await patient(() => rm(keptAt(hex), { force: true })).catch(() => undefined);
       };
       const known = async (key: string, url: string): Promise<string | Buffer> => {
         const hex = hexOf(key);

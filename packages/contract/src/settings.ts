@@ -18,7 +18,7 @@ export const ProfileLayer = v.partial(
     label: doc(v.string(), "Name shown where a profile is chosen (web UI); defaults to the key."),
     base: doc(
       v.string(),
-      "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that.",
+      "Profile this one starts from: compact, uhd, uhd-sdr, uhd-compact, hd, 720p, or another of yours. Without it, a profile named like a built-in one starts from that, any other from uhd.",
     ),
     resolutions: doc(
       v.array(v.picklist(RESOLUTIONS)),
@@ -50,6 +50,9 @@ export const ProfileLayer = v.partial(
   }),
 );
 export type ProfileLayer = v.InferInput<typeof ProfileLayer>;
+
+// Until someone chooses another.
+export const DEFAULT_PROFILE = "compact";
 
 // Quality profiles and the default set from the web app; same shapes as
 // [quality.profiles.*] and quality.profile. Ids are file-name safe so a profile can

@@ -379,7 +379,7 @@ export const download: Command = {
     client: { type: "string", description: "torrent client to use when several are configured" },
     quality: {
       type: "string",
-      description: "quality profile for this run (builtin: uhd, hd, compact, or [profiles.*])",
+      description: "quality profile for this run (builtin: compact, uhd, hd, or [profiles.*])",
     },
     "dry-run": {
       type: "boolean",

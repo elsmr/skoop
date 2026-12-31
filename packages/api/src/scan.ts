@@ -13,8 +13,9 @@ import {
   type Pipeline,
   resolutionOf,
   PLAYABLE_CODECS,
+  replaceFile,
 } from "@skoop/core";
-import { attemptAsync, okAsync, type RA, traverse } from "@skoop/std/result";
+import { attemptAsync, fromSafe, okAsync, type RA, traverse } from "@skoop/std/result";
 import * as v from "valibot";
 import type * as T from "@skoop/contract";
 
@@ -45,7 +46,7 @@ export const probeCache = (probe: Probe, file: string | undefined) => {
   const flush = () => {
     if (!file || !dirty) return;
     dirty = false;
-    void Bun.write(file, JSON.stringify(Object.fromEntries(cache))).catch((e: unknown) =>
+    void replaceFile(file, JSON.stringify(Object.fromEntries(cache))).catch((e: unknown) =>
       log.warn("probe cache not saved", { file, err: e instanceof Error ? e.message : String(e) }),
     );
   };
@@ -217,7 +218,7 @@ export const scanner = (
     (running ??= drain().finally(() => {
       running = undefined;
       // Asked for while this run was ending.
-      if (changed.size + all.size > 0) void wake();
+      if (changed.size + all.size > 0) void fromSafe(wake());
     }));
 
   return {

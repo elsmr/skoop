@@ -1,7 +1,7 @@
-import { chmod, mkdir, readdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 import * as p from "@clack/prompts";
-import { type Check, IndexerSpec, parse } from "@skoop/contract";
+import { type Check, DEFAULT_PROFILE, IndexerSpec, parse } from "@skoop/contract";
 import {
   buildAdapters,
   type Config,
@@ -12,6 +12,7 @@ import {
   parseToml,
   paths,
   publicUrl,
+  replaceFile,
   SCHEMA_URL,
 } from "@skoop/core";
 import { askOwner } from "./claim";
@@ -393,7 +394,7 @@ const render = (d: Draft): string =>
     'preset = "jellyfin"               # jellyfin | plex; or set movie = "..." / episode = "..." templates',
     "",
     "[quality]",
-    'profile = "uhd"                   # builtin: uhd (2160p first, HDR preferred) | hd (1080p first) | compact (x265, small); `skoop quality` lists them',
+    `profile = "${DEFAULT_PROFILE}"               # builtin: compact (1080p, small x265) | uhd (2160p first, HDR preferred) | hd (1080p first); \`skoop quality\` lists them`,
     "# Any profile key here tweaks the chosen profile for everything; [quality.movie] / [quality.episode] per kind.",
     "# Every preference is an ordered list, best first; a value missing from the list is rejected.",
     '# resolutions = ["2160p", "1080p", "720p"]',
@@ -403,7 +404,7 @@ const render = (d: Draft): string =>
     '# bitrate = { "2160p" = { min = 6, max = 60 }, "1080p" = { min = 2, max = 25 } }   # Mbps',
     "# min_seeders = 5",
     "",
-    "# Your own profiles start from `base` (default uhd) and override keys:",
+    "# Your own profiles start from `base` (uhd when left out) and override keys:",
     "# [quality.profiles.living-room]",
     '# base = "uhd"',
     '# audio = ["en", "nl"]',
@@ -427,13 +428,7 @@ const render = (d: Draft): string =>
     "",
   ].join("\n");
 
-const write = (file: string, content: string): RA<void> =>
-  attemptAsync(
-    "init",
-    mkdir(dirname(file), { recursive: true })
-      .then(() => writeFile(file, content, { mode: 0o600 }))
-      .then(() => chmod(file, 0o600)),
-  );
+const write = (file: string, content: string): RA<void> => attemptAsync("init", replaceFile(file, content, 0o600));
 
 const writeConfig = (d: Draft): RA<Config> => {
   const toml = render(d);

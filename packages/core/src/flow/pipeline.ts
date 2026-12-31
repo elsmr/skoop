@@ -1,5 +1,4 @@
-import { constants } from "node:fs";
-import { copyFile, mkdir, readdir, rm, rmdir } from "node:fs/promises";
+import { mkdir, readdir, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 import type { Adapters, Images } from "../adapters";
 import { type Config, paths as home } from "../config";
@@ -25,6 +24,7 @@ import {
   upsertItem,
 } from "../db";
 import {
+  DEFAULT_PROFILE,
   invalid,
   type Downloader,
   type Episode,
@@ -42,6 +42,7 @@ import {
   type Scored,
 } from "@skoop/contract";
 import type { Want } from "../plan/wants";
+import { patient, replaceFile } from "../files";
 import { log } from "../log";
 import { annotate, inSpan } from "../telemetry";
 import { downloadDirFor, freeAt, gb, pickRoot, rootFacts } from "../plan/disk";
@@ -86,7 +87,7 @@ import { templatesFrom } from "../vocabulary/naming";
 import { extOf, isSubtitle, isVideo, subtitleSuffix } from "../vocabulary/parse";
 import { tagOf } from "../plan/subtitles";
 import { listUsers } from "../db/auth";
-import { BUILTIN, DEFAULT_PROFILE, type Profile, resolveProfile } from "../vocabulary/quality";
+import { BUILTIN, type Profile, resolveProfile } from "../vocabulary/quality";
 import { findReleases, streamFirst, type Found } from "../plan/search";
 import { activeIndexers } from "./indexers";
 import { planWants, streamWants, wantMinutes } from "../plan/wants";
@@ -875,9 +876,10 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     const root = stagingRoot(download);
     return root === undefined
       ? okAsync(undefined)
-      : attemptAsync("staging", rm(root, { recursive: true, force: true })).orElse(
-          (f) => (log.failure(f), okAsync(undefined)),
-        );
+      : attemptAsync(
+          "staging",
+          patient(() => rm(root, { recursive: true, force: true })),
+        ).orElse((f) => (log.failure(f), okAsync(undefined)));
   };
   const staged = (download: Download, path: string): RA<Sidecar[]> => {
     const dir = stagingOf(download, path);
@@ -914,9 +916,9 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
           : open(s.path).andThen((r) =>
               r
                 .read(0, s.bytes)
-                .andThen((bytes) => attemptAsync("inflight", Bun.write(dst, bytes)))
-                .andTee(() => void r.close())
-                .orTee(() => void r.close())
+                .andThen((bytes) => attemptAsync("inflight", replaceFile(dst, bytes)))
+                .andTee(() => void r.close().catch(() => {}))
+                .orTee(() => void r.close().catch(() => {}))
                 .map(() => undefined),
             ),
       );
@@ -939,7 +941,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
                     },
                     item,
                   );
-                  const close = () => void source.close();
+                  const close = () => void source.close().catch(() => {});
                   // A media file is untrusted input; see `attemptClaimed`.
                   return attemptAsync(
                     "subtitles",
@@ -993,7 +995,14 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
           subs.map((s) => {
             const dst = join(dirname(video), `${stem(video)}${basename(s.path).slice(stem(path).length)}`);
             return attemptAsync("import", Bun.file(dst).exists()).andThen((there) =>
-              there ? okAsync(undefined) : attemptAsync("import", copyFile(s.path, dst, constants.COPYFILE_EXCL)),
+              there
+                ? okAsync(undefined)
+                : attemptAsync(
+                    "import",
+                    Bun.file(s.path)
+                      .bytes()
+                      .then((bytes) => replaceFile(dst, bytes)),
+                  ),
             );
           }),
           log.failure,
@@ -1003,7 +1012,10 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
         const dir = stagingOf(download, path);
         return dir === undefined
           ? okAsync(undefined)
-          : attemptAsync("import", rm(dir, { recursive: true, force: true }));
+          : attemptAsync(
+              "import",
+              patient(() => rm(dir, { recursive: true, force: true })),
+            );
       });
 
   type Advanced = { download: Download; rows: Enrichment[] };
@@ -1471,7 +1483,12 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       .andThen((abandoned) =>
         foldersOf(lib, item).andThen((folders) =>
           folders.length
-            ? traverse(folders, (folder) => attemptAsync("library", rm(folder, { recursive: true, force: true })))
+            ? traverse(folders, (folder) =>
+                attemptAsync(
+                  "library",
+                  patient(() => rm(folder, { recursive: true, force: true })),
+                ),
+              )
                 .andTee(() => diskChanged(item))
                 .orTee(() => diskChanged(item))
                 .andThen(() => emit(db, "title.deleted", { folders }, undefined))
@@ -1488,7 +1505,14 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     const own = videos.flatMap((f) => [f.path, ...f.sidecars.map((s) => s.path)]);
     return traverse(videos, (f) => derivedOf(f.path))
       .map((sheets) => [...own, ...sheets.flat()])
-      .andThen((paths) => traverse(paths, (p) => attemptAsync("library", rm(p, { force: true }))).map(() => paths));
+      .andThen((paths) =>
+        traverse(paths, (p) =>
+          attemptAsync(
+            "library",
+            patient(() => rm(p, { force: true })),
+          ),
+        ).map(() => paths),
+      );
   };
 
   // One episode's video, its sidecar subtitles and derived files, gone; a

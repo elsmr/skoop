@@ -5,7 +5,8 @@ import { log } from "../log";
 import type { MediaItem } from "@skoop/contract";
 import { inSpan, SpanKind } from "../telemetry";
 import { upstream as fakeable } from "./http";
-import { attemptAsync, errAsync, fail, okAsync, type RA } from "@skoop/std/result";
+import { patient } from "../files";
+import { attemptAsync, errAsync, fail, failure, fromSafe, okAsync, type RA } from "@skoop/std/result";
 
 const SCOPE = "images";
 
@@ -113,7 +114,9 @@ export type Images = {
 };
 
 export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ffmpeg")): Images => {
-  const codecs: Promise<Codecs> = ffmpeg ? detectCodecs(ffmpeg) : Promise.resolve({ webp: false });
+  const codecs: Promise<Codecs> = (ffmpeg ? detectCodecs(ffmpeg) : Promise.resolve({ webp: false })).catch(
+    (e: unknown) => (log.failure(failure(SCOPE)(e)), { webp: false }),
+  );
   const hash = (url: string) => createHash("sha256").update(url).digest("hex");
   const missing = (what: string) => fail("not-found", what);
   const exists = (path: string) => Bun.file(path).exists();
@@ -131,7 +134,9 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
     return have.every(Boolean);
   };
   const remove = (stem: string): Promise<void> =>
-    Promise.all(Object.values(TYPES).map((ext) => rm(`${stem}.${ext}`, { force: true }))).then(() => undefined);
+    Promise.all(Object.values(TYPES).map((ext) => patient(() => rm(`${stem}.${ext}`, { force: true })))).then(
+      () => undefined,
+    );
 
   // Not adapters/http.ts (no retries, no redirects), so its own client span.
   // Redirects are followed by hand: each hop must stay on the allowed hosts
@@ -158,7 +163,12 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
         }
         return res.ok && res.headers.get("content-type")?.startsWith("image/")
           ? attemptAsync(SCOPE, res.bytes())
-          : errAsync(fail(SCOPE, `${url}: HTTP ${res.status} ${res.headers.get("content-type") ?? "no content-type"}`));
+          : errAsync(
+              fail(
+                res.status === 404 ? "not-found" : SCOPE,
+                `${url}: HTTP ${res.status} ${res.headers.get("content-type") ?? "no content-type"}`,
+              ),
+            );
       }),
     );
   };
@@ -195,8 +205,12 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
             code === 0 ? okAsync(undefined) : errAsync(fail(SCOPE, `ffmpeg exit ${code}: ${errText.trim()}`)),
           ),
         )
-          .andThen(() => attemptAsync(SCOPE, Promise.all(files.map((f) => rename(`${f}.tmp`, f)))))
-          .orTee(() => void Promise.all(files.map((f) => rm(`${f}.tmp`, { force: true }))));
+          .andThen(() => attemptAsync(SCOPE, Promise.all(files.map((f) => patient(() => rename(`${f}.tmp`, f))))))
+          .orElse((f) =>
+            fromSafe(
+              Promise.allSettled(files.map((file) => patient(() => rm(`${file}.tmp`, { force: true })))),
+            ).andThen(() => errAsync(f)),
+          );
       })
       .andThen(() => okAsync(undefined));
   };
@@ -218,10 +232,30 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
       : [[kind, join(stores[kind], stem)]];
   const isStored = (name: string) => NAME.test(name);
 
+  // Several lookups of one title at once share a single fetch+encode: two would
+  // write the same temp files.
+  const making = new Map<string, RA<void>>();
+  const make = (kind: Store, stem: string, url: string): RA<void> => {
+    const key = `${kind}/${stem}`;
+    const pending =
+      making.get(key) ??
+      attemptAsync(SCOPE, whole(join(stores[kind], stem)))
+        .andThen((current) =>
+          current
+            ? okAsync(undefined)
+            : attemptAsync(SCOPE, Promise.all(Object.values(stores).map((d) => mkdir(d, { recursive: true }))))
+                .andThen(() => upstream(url))
+                .andThen((bytes) => encode(bytes, sized(kind, stem))),
+        )
+        .andTee(() => making.delete(key))
+        .orTee(() => making.delete(key));
+    making.set(key, pending);
+    return pending;
+  };
+
   // One image of an item: the stored name to record. A value that is already
   // a stored name (a row saved by this daemon) or an unusable URL keeps what
-  // prev had; a URL whose hash matches prev's name and whose files are all
-  // there is current.
+  // prev had; a URL whose files are all there is current.
   const one = (
     kind: Store,
     imdbId: string,
@@ -230,23 +264,16 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
   ): RA<string | undefined> => {
     if (url === undefined || isStored(url) || !allowed(url)) return okAsync(prev);
     const stem = `${imdbId}-${hash(url).slice(0, 8)}`;
-    return attemptAsync(SCOPE, prev === stem ? whole(join(stores[kind], stem)) : Promise.resolve(false))
-      .andThen((current) =>
-        current
-          ? okAsync(stem)
-          : attemptAsync(SCOPE, Promise.all(Object.values(stores).map((d) => mkdir(d, { recursive: true }))))
-              .andThen(() => upstream(url))
-              .andThen((bytes) => encode(bytes, sized(kind, stem)))
-              .andThen(() =>
-                attemptAsync(
-                  SCOPE,
-                  prev && prev !== stem
-                    ? Promise.all(sized(kind, prev).map(([, p]) => remove(p))).catch(() => undefined)
-                    : Promise.resolve(undefined),
-                ),
-              )
-              .map(() => stem),
+    return make(kind, stem, url)
+      .andThen(() =>
+        attemptAsync(
+          SCOPE,
+          prev && prev !== stem
+            ? Promise.all(sized(kind, prev).map(([, p]) => remove(p))).catch(() => undefined)
+            : Promise.resolve(undefined),
+        ),
       )
+      .map(() => stem)
       .orElse((f) => {
         log.failure(f);
         return okAsync(prev);
@@ -306,7 +333,7 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
       (acc, f) => (total - acc.freed > cap ? { freed: acc.freed + f.s.size, names: [...acc.names, f.n] } : acc),
       { freed: 0, names: [] },
     );
-    await Promise.all(doomed.names.map((n) => rm(join(cacheDir, n), { force: true })));
+    await Promise.allSettled(doomed.names.map((n) => rm(join(cacheDir, n), { force: true })));
   };
 
   const cachedPath = (key: string, types: ReadonlySet<string> = new Set()): RA<string> => {
@@ -324,7 +351,7 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
         attemptAsync(SCOPE, mkdir(cacheDir, { recursive: true }))
           .andThen(() => upstream(url))
           .andThen((bytes) => encode(bytes, [[CACHE, stem]]))
-          .andTee(() => void evict())
+          .andTee(() => void evict().catch((e: unknown) => log.failure(failure(SCOPE)(e))))
           .andTee(() => inflight.delete(key))
           .orTee(() => inflight.delete(key));
       inflight.set(key, pending);

@@ -1,5 +1,14 @@
 // No console window beside the app on Windows; debug builds keep it for their output.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// std's panics when it cannot write, as to an app.log on a full disk.
+macro_rules! eprintln {
+    ($($line:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), $($line)*);
+    }};
+}
+
+mod applog;
 mod mpv;
 mod server;
 #[cfg(windows)]
@@ -13,10 +22,10 @@ mod video_windows;
 
 use mpv::Mpv;
 use server::{BUILTIN, Dirs, Known, Root, Settings, Sidecar};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::ipc::{CapabilityBuilder, Invoke};
 use tauri::menu::{
     AboutMetadata, CheckMenuItem, CheckMenuItemBuilder, Menu, MenuItem, MenuItemBuilder,
@@ -68,6 +77,13 @@ struct Builtin(Mutex<Option<Sidecar>>);
 struct Connecting(Mutex<()>);
 #[derive(Default)]
 struct Starting(Mutex<()>);
+
+// When the built-in server was last started again because it ended by itself.
+#[derive(Default)]
+struct Restarted(Mutex<Option<Instant>>);
+
+// One that ends again within this needs the user.
+const RESTART_AGAIN: Duration = Duration::from_secs(600);
 
 // Every origin given permissions since launch, which tauri cannot take back.
 #[derive(Default)]
@@ -255,6 +271,38 @@ async fn context_menu(
         .map_err(|e| e.to_string())
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Editing {
+    Field,
+    Password,
+    // Text that cannot be changed.
+    Selection,
+}
+
+// The menu for text (editmenu.js). The page is not told what is chosen, and
+// what an entry does is what its key does: a paste is the user's own.
+#[tauri::command]
+fn edit_menu(app: AppHandle, window: WebviewWindow, kind: Editing) -> Result<(), String> {
+    let menu = || {
+        let cut = PredefinedMenuItem::cut(&app, None)?;
+        let copy = PredefinedMenuItem::copy(&app, None)?;
+        let paste = PredefinedMenuItem::paste(&app, None)?;
+        let all = PredefinedMenuItem::select_all(&app, None)?;
+        match kind {
+            Editing::Field => Menu::with_items(&app, &[&cut, &copy, &paste, &all]),
+            Editing::Password => Menu::with_items(&app, &[&paste, &all]),
+            Editing::Selection => Menu::with_items(&app, &[&copy]),
+        }
+    };
+    let menu = menu().map_err(|e| e.to_string())?;
+    // After this call returns, as the menu holds the main thread while it is open.
+    app.run_on_main_thread(move || {
+        let _ = window.popup_menu(&menu);
+    })
+    .map_err(|e| e.to_string())
+}
+
 // Which page of the window's, counted from launch, is showing, and which last
 // said it leaves room for the window's buttons (titlebar.js).
 #[derive(Default)]
@@ -322,11 +370,12 @@ fn on_page_load(app: &AppHandle, event: PageLoadEvent, url: &Url) {
     });
 }
 
-fn entries(app: &AppHandle) -> tauri::Result<[MenuItem<tauri::Wry>; 3]> {
+fn entries(app: &AppHandle) -> tauri::Result<[MenuItem<tauri::Wry>; 4]> {
     let item = |id, label, keys| MenuItem::with_id(app, id, label, true, keys);
     Ok([
         item("settings", "Settings…", Some("CmdOrCtrl+,"))?,
         item("switch", "Switch Server…", Some("CmdOrCtrl+Shift+S"))?,
+        item("logs", "Open Logs", None)?,
         item("licences", "Open Source Licences", None)?,
     ])
 }
@@ -335,6 +384,7 @@ fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "switch" => show_connect(app, "switch"),
         "settings" => open_settings(app.clone()),
+        "logs" => open_logs(app.clone()),
         "licences" => open_licences(app),
         "quit" => app.exit(0),
         _ => {
@@ -349,7 +399,7 @@ fn on_menu(app: &AppHandle, id: &str) {
 #[tauri::command]
 fn app_menu(app: AppHandle, window: WebviewWindow, x: f64, y: f64) -> Result<(), String> {
     let menu = || {
-        let [settings, switch, licences] = entries(&app)?;
+        let [settings, switch, logs, licences] = entries(&app)?;
         let info = app.package_info();
         let about = AboutMetadata {
             name: Some(info.name.clone()),
@@ -362,6 +412,7 @@ fn app_menu(app: AppHandle, window: WebviewWindow, x: f64, y: f64) -> Result<(),
                 &settings,
                 &switch,
                 &PredefinedMenuItem::separator(&app)?,
+                &logs,
                 &licences,
                 &PredefinedMenuItem::about(&app, None, Some(about))?,
                 &PredefinedMenuItem::separator(&app)?,
@@ -670,9 +721,12 @@ fn start_builtin(app: &AppHandle) -> Result<String, String> {
     if let Some(url) = running {
         return Ok(url);
     }
+    // Before the next one's log takes the place of its own.
+    drop(take_builtin(app));
     let dirs = Dirs::of(app)?;
     let sidecar = Sidecar::start(dirs.clone())?;
     let url = sidecar.url.clone();
+    let pid = sidecar.pid();
     *app.state::<Builtin>().0.lock().map_err(|e| e.to_string())? = Some(sidecar);
     if let Err(e) = Settings::change(&dirs, |s| Settings { builtin: true, ..s }) {
         eprintln!("{e}");
@@ -680,7 +734,90 @@ fn start_builtin(app: &AppHandle) -> Result<String, String> {
     if let Err(e) = tray(app) {
         eprintln!("tray: {e}");
     }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if ended_by_itself(&app, pid) {
+            start_again(&app);
+        }
+    });
     Ok(url)
+}
+
+// Returns once this built-in server has ended: false when it was stopped or
+// another took its place.
+fn ended_by_itself(app: &AppHandle, pid: u32) -> bool {
+    let builtin = app.state::<Builtin>();
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let ended = {
+            let Ok(mut now) = builtin.0.lock() else {
+                return false;
+            };
+            match now.as_mut() {
+                Some(s) if s.pid() == pid => (!s.running()).then(|| now.take()),
+                _ => return false,
+            }
+        };
+        if ended.is_some() {
+            return true;
+        }
+    }
+}
+
+fn start_again(app: &AppHandle) {
+    let first = app.state::<Restarted>().0.lock().is_ok_and(|mut last| {
+        let first = last.is_none_or(|at| at.elapsed() > RESTART_AGAIN);
+        *last = Some(Instant::now());
+        first
+    });
+    let started = if first {
+        start_builtin(app).and_then(|url| show_again(app, &url))
+    } else {
+        Err("it ended again soon after it was started again".into())
+    };
+    if let Err(e) = started {
+        eprintln!("built-in server: {e}");
+        if connection(app).is_some_and(|c| c.builtin) {
+            show_connect(app, "lost");
+        }
+    }
+}
+
+// The page the window was on, whose requests failed meanwhile.
+fn show_again(app: &AppHandle, url: &str) -> Result<(), String> {
+    let Some(before) = connection(app).filter(|c| c.builtin) else {
+        return Ok(());
+    };
+    // Another port is another origin, and without an owner there is a new setup code.
+    if before.url != url || builtin(app).is_some_and(|(_, code)| code.is_some()) {
+        let again = open(app.clone(), BUILTIN.into(), None, Some(before.url));
+        return tauri::async_runtime::block_on(again);
+    }
+    stop_playing(app);
+    let window = app.get_webview_window("main").ok_or("no main window")?;
+    window
+        .url()
+        .and_then(|page| window.navigate(page))
+        .map_err(|e| e.to_string())
+}
+
+// A server elsewhere that is gone when the window goes to a page of it, which
+// the webview answers with its own error page or none. The built-in one is
+// watched where it is started.
+fn check_answers(app: &AppHandle, page: &Url) {
+    let origin = page.origin().ascii_serialization();
+    if connection(app).is_none_or(|c| c.builtin || c.url != origin) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(e) = reach(&origin)
+            && still_at(&app, Some(&origin)).is_ok()
+        {
+            eprintln!("{e}");
+            show_connect(&app, "lost");
+        }
+    });
 }
 
 fn stop_builtin(app: &AppHandle) -> Result<(), String> {
@@ -730,7 +867,9 @@ async fn connect(
         return Ok(());
     }
     let from = connected_to(&app);
-    open(app, server, name, from).await
+    open(app, server, name, from)
+        .await
+        .inspect_err(|e| eprintln!("connect: {e}"))
 }
 
 // For a server's page, which can choose from the list and not add to it.
@@ -825,6 +964,7 @@ fn grant(app: &AppHandle, connection: &Connection, landing: &Url) -> Result<(), 
         .permission("allow-set-builtin")
         .permission("allow-switch-server")
         .permission("allow-context-menu")
+        .permission("allow-edit-menu")
         .permission("allow-own-title-bar")
         .permission("allow-app-menu")
         .permission("allow-open-settings")
@@ -858,16 +998,11 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     if app.tray_by_id(TRAY).is_some() || !tray_shown() {
         return Ok(());
     }
-    let lan = Dirs::of(app).is_ok_and(|dirs| Settings::load(&dirs).lan);
     let login = app.autolaunch().is_enabled().unwrap_or(false);
     // Each with a handler of its own: the tray's would outlive it, and act
     // again beside the next tray's.
     let open = MenuItemBuilder::with_id("open", "Open Skoop")
         .handler(|item: &MenuItem<tauri::Wry>, _| show_window(item.app_handle()))
-        .build(app)?;
-    let lan = CheckMenuItemBuilder::with_id("lan", "Allow TVs on this network")
-        .checked(lan)
-        .handler(|item, _| toggle_lan(item.app_handle(), item))
         .build(app)?;
     let login = CheckMenuItemBuilder::with_id("login", "Start at login")
         .checked(login)
@@ -878,7 +1013,6 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         &[
             &open,
             &PredefinedMenuItem::separator(app)?,
-            &lan,
             &login,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "quit", "Quit Skoop", true, None::<&str>)?,
@@ -989,48 +1123,12 @@ fn tell_still_running(app: &AppHandle) {
             "Your library stays available. Open or quit Skoop from its icon in the {place}."
         ))
         .show();
-    let _ = Settings::change(&dirs, |s| Settings {
+    if let Err(e) = Settings::change(&dirs, |s| Settings {
         told_still_running: true,
         ..s
-    });
-}
-
-fn toggle_lan(app: &AppHandle, item: &CheckMenuItem<tauri::Wry>) {
-    let Ok(dirs) = Dirs::of(app) else { return };
-    let saved = Settings::change(&dirs, |s| Settings { lan: !s.lan, ..s });
-    let _ = item.set_checked(Settings::load(&dirs).lan);
-    if let Err(e) = saved {
-        eprintln!("lan: {e}");
-        return;
+    }) {
+        eprintln!("{e}");
     }
-    // The listen address is fixed at start: restart the server, and the window with it.
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let restarting = app.clone();
-        // Off the main thread: stopping waits for the daemon to exit.
-        let restarted = tauri::async_runtime::spawn_blocking(move || {
-            {
-                let starting = restarting.state::<Starting>();
-                let _one = starting.0.lock().map_err(|e| e.to_string())?;
-                drop(take_builtin(&restarting));
-            }
-            start_builtin(&restarting)
-        })
-        .await
-        .map_err(|e| e.to_string())
-        .flatten();
-        let shown = connection(&app).is_some_and(|c| c.builtin);
-        let back = match restarted {
-            Ok(_) if shown => {
-                let from = connected_to(&app);
-                open(app, BUILTIN.into(), None, from).await
-            }
-            other => other.map(|_| ()),
-        };
-        if let Err(e) = back {
-            eprintln!("lan: {e}");
-        }
-    });
 }
 
 fn toggle_login(app: &AppHandle, item: &CheckMenuItem<tauri::Wry>) {
@@ -1065,18 +1163,28 @@ fn follow_hdr(mpv: &Mpv, app: &AppHandle, gamma: Option<&str>) {
 
 // The licences of what the bundle ships beside the app; deps.ts writes the file.
 fn open_licences(app: &AppHandle) {
-    let file = match app.path().resource_dir() {
-        Ok(dir) => dir.join("THIRD-PARTY-NOTICES.txt"),
-        Err(e) => return eprintln!("licences: {e}"),
+    match app.path().resource_dir() {
+        Ok(dir) => open_path(&dir.join("THIRD-PARTY-NOTICES.txt"), "notepad"),
+        Err(e) => eprintln!("licences: {e}"),
+    }
+}
+
+#[tauri::command]
+fn open_logs(app: AppHandle) {
+    match Dirs::of(&app) {
+        Ok(dirs) => open_path(dirs.logs(), "explorer"),
+        Err(e) => eprintln!("logs: {e}"),
+    }
+}
+
+fn open_path(path: &Path, on_windows: &str) {
+    let opener = match std::env::consts::OS {
+        "windows" => on_windows,
+        "macos" => "open",
+        _ => "xdg-open",
     };
-    #[cfg(target_os = "macos")]
-    let opener = "open";
-    #[cfg(windows)]
-    let opener = "notepad";
-    #[cfg(target_os = "linux")]
-    let opener = "xdg-open";
-    if let Err(e) = std::process::Command::new(opener).arg(&file).spawn() {
-        eprintln!("licences: {}: {e}", file.display());
+    if let Err(e) = std::process::Command::new(opener).arg(path).spawn() {
+        eprintln!("{}: {e}", path.display());
     }
 }
 
@@ -1186,19 +1294,19 @@ fn main() {
     #[cfg(not(windows))]
     let builder = builder.menu(|app| {
         let menu = Menu::default(app)?;
-        let [settings, switch, licences] = entries(app)?;
+        let [settings, switch, logs, licences] = entries(app)?;
         // Where macOS users look for them: the app menu, after About.
         #[cfg(target_os = "macos")]
         if let Some(tauri::menu::MenuItemKind::Submenu(app_menu)) = menu.items()?.first() {
             let separator = PredefinedMenuItem::separator(app)?;
-            app_menu.insert_items(&[&licences, &separator, &settings, &switch], 1)?;
+            app_menu.insert_items(&[&licences, &logs, &separator, &settings, &switch], 1)?;
         }
         #[cfg(target_os = "linux")]
         {
             if let Some(tauri::menu::MenuItemKind::Submenu(help)) =
                 menu.get(tauri::menu::HELP_SUBMENU_ID)
             {
-                help.append(&licences)?;
+                help.append_items(&[&logs, &licences])?;
             }
             menu.append(&tauri::menu::Submenu::with_items(
                 app,
@@ -1229,9 +1337,10 @@ fn main() {
                 .js_init_script(format!(
                     "(() => {{ window.skoopDesktop = {{ ipc: {IPC_LEVEL}, version: {version:?} }}; \
                      const mark = () => document.documentElement && (document.documentElement.dataset.desktop = {:?}); \
-                     if (!mark()) document.addEventListener(\"readystatechange\", mark, {{ once: true }}); }})();\n{}",
+                     if (!mark()) document.addEventListener(\"readystatechange\", mark, {{ once: true }}); }})();\n{}\n{}",
                     std::env::consts::OS,
-                    include_str!("titlebar.js")
+                    include_str!("titlebar.js"),
+                    if cfg!(debug_assertions) { "" } else { include_str!("editmenu.js") }
                 ))
                 .on_page_load(|webview, load| on_page_load(webview.app_handle(), load.event(), load.url()))
                 .build(),
@@ -1240,6 +1349,7 @@ fn main() {
         .manage(Builtin::default())
         .manage(Connecting::default())
         .manage(Starting::default())
+        .manage(Restarted::default())
         .manage(Granted::default())
         .manage(Showing::default())
         .manage(Launched(AtomicBool::new(launch.is_some())))
@@ -1247,20 +1357,30 @@ fn main() {
         .manage(TitleBar::default())
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .setup(move |app| {
+            if let Err(e) = Dirs::of(app.handle()).and_then(|dirs| applog::keep(&dirs)) {
+                eprintln!("app.log: {e}");
+            }
+            eprintln!("Skoop {}", app.package_info().version);
             // "create": false in tauri.conf.json, as only a builder takes this handler.
             let config = app.config().app.windows.first().ok_or("no main window")?;
             let going = app.handle().clone();
             let window = WebviewWindowBuilder::from_config(app.handle(), config)?
+                // Reload, find, print, zoom and back, on Windows; the others have no keys for them.
+                .browser_accelerator_keys(cfg!(debug_assertions))
                 .on_new_window(|url, _| {
                     open_in_browser(&url);
                     NewWindowResponse::Deny
                 })
                 .on_navigation(move |url| {
                     let granted = going.state::<Granted>();
-                    granted
+                    let may = granted
                         .0
                         .lock()
-                        .is_ok_and(|g| may_show(url, &g, connected_to(&going).as_deref()))
+                        .is_ok_and(|g| may_show(url, &g, connected_to(&going).as_deref()));
+                    if may {
+                        check_answers(&going, url);
+                    }
+                    may
                 });
             // The connect page, which is first, has its own title bar.
             #[cfg(windows)]
@@ -1268,6 +1388,23 @@ fn main() {
             let window = window.build()?;
             #[cfg(windows)]
             sysmenu_windows::attach(&window, app.handle())?;
+            #[cfg(windows)]
+            window.with_webview(|webview| {
+                // SAFETY: called on the webview's own thread, while it lives.
+                let off = unsafe {
+                    webview
+                        .controller()
+                        .CoreWebView2()
+                        .and_then(|w| w.Settings())
+                        .and_then(|s| {
+                            s.SetAreDefaultContextMenusEnabled(cfg!(debug_assertions))?;
+                            s.SetIsBuiltInErrorPageEnabled(false)
+                        })
+                };
+                if let Err(e) = off {
+                    eprintln!("the webview's menu and error page: {e}");
+                }
+            })?;
             #[cfg(target_os = "macos")]
             let mut options = vec![("vo", "libmpv"), ("hwdec", "videotoolbox")];
             #[cfg(target_os = "linux")]
@@ -1400,9 +1537,11 @@ fn main() {
             server_info,
             switch_server,
             open_settings,
+            open_logs,
             own_title_bar,
             app_menu,
             context_menu,
+            edit_menu,
             connect,
             connections,
             adopt,

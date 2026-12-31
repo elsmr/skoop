@@ -63,6 +63,18 @@
   "ignorePatterns": ["dist", "node_modules", ".dev", "packages/web/dist"],
   "overrides": [
     {
+      "files": ["packages/{std,cast,core,api,cli}/src/**"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "typescript/no-floating-promises": [
+          "error",
+          {
+            "ignoreVoid": false
+          }
+        ]
+      }
+    },
+    {
       "files": ["packages/ui/src/**"],
       "rules": {
         "typescript/consistent-type-assertions": "off",

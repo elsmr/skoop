@@ -123,6 +123,24 @@ test("import: each line is answered for, and the ones that work are saved", asyn
   ).toEqual(["json", "nab", "xml"]);
 });
 
+test("import: an address without a search is saved with the one that works, once", async () => {
+  const list = [{ name: "Harbor.Lights.2017.1080p", ih: HASH }];
+  const fake = async (url: string | URL | Request) => {
+    const word = new URL(url instanceof Request ? url.url : url).searchParams.get("query");
+    return Response.json({ list: word === null || word === "1080p" ? list : [] });
+  };
+  spyOn(globalThis, "fetch").mockImplementation(Object.assign(fake, { preconnect: fetch.preconnect }));
+  const { db, config } = bare();
+  const line = "https://s.example/api?sort=new";
+  const [first] = unwrap(await importIndexers(config, db, [line]));
+  expect(first).toMatchObject({
+    check: { ok: true, detail: '1 result for "1080p"' },
+    indexer: { name: "s", spec: { url: `${line}&query={query}`, title: "name", hash: "ih" } },
+  });
+  unwrap(await importIndexers(config, db, [line]));
+  expect(indexerEntries(config, db)._unsafeUnwrap()).toHaveLength(1);
+});
+
 test("import: an export gives the same indexers elsewhere, one that is down included", async () => {
   sites();
   const { db, config } = bare();

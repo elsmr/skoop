@@ -59,7 +59,7 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
   const stop = (run: Run | undefined) => {
     if (!run) return;
     run.proc.kill("SIGKILL");
-    void run.gen.return(undefined);
+    void run.gen.return(undefined).catch(() => {});
   };
   const forget = (key: string) => {
     const s = slots.get(key);
@@ -241,10 +241,9 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
             body.resolve(ok(b));
           });
         }),
-      ).match(
-        () => body.resolve(err(fail(SCOPE, `segment ${n} produced nothing`))),
-        (f) => body.resolve(err(f)),
-      );
+      )
+        .map(() => body.resolve(err(fail(SCOPE, `segment ${n} produced nothing`))))
+        .orTee((f) => body.resolve(err(f)));
       return attemptAsync(SCOPE, body.promise).andThen((r) => r);
     },
     init: (viewer: string, t: Target): RA<Uint8Array<ArrayBuffer>> =>

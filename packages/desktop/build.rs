@@ -40,9 +40,11 @@ fn main() {
         "server_info",
         "switch_server",
         "open_settings",
+        "open_logs",
         "own_title_bar",
         "app_menu",
         "context_menu",
+        "edit_menu",
         "pick_folders",
         "servers",
     ]);
