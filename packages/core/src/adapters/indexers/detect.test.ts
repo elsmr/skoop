@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { unwrap } from "../../test";
-import { detect } from "./detect";
+import { detect, guess } from "./detect";
 
 const HASH = "0123456789abcdef0123456789abcdef01234567";
 const serve = (body: string) => {
@@ -179,4 +179,106 @@ test("a web page is told apart from an answer", async () => {
   serve("<!DOCTYPE html><html><body>Sign in</body></html>");
   const r = await detect("x", { url: "https://s.example/?q={query}", word: "dune", options: {} });
   expect(r).toBeErr(expect.objectContaining({ code: "indexer_web_page", params: { host: "s.example" } }));
+});
+
+// ---- an address without a search -------------------------------------------
+
+const TITLES = ["Harbor.Lights.2017.1080p", "Paper.Moons.2019.1080p", "Sixteen.Below.2021.720p"];
+const json = (titles: string[]) =>
+  Response.json({ results: titles.map((title) => ({ title, info_hash: HASH, size: 1503238553 })) });
+const rss = (titles: string[]) =>
+  new Response(
+    `<rss><channel>${titles.map((t) => `<item><title>${t}</title><enclosure url="https://s.example/${t}.torrent"/></item>`).join("")}</channel></rss>`,
+  );
+// Searches by `key`; without it, the latest list.
+const site =
+  (key: string | undefined, answer: (titles: string[]) => Response, latest = TITLES) =>
+  ({ searchParams }: URL) => {
+    const word = key === undefined ? null : searchParams.get(key);
+    return answer(word === null ? latest : latest.filter((t) => t.includes(word)));
+  };
+const guessing = async (respond: (url: URL) => Response | Promise<Response>, start = "https://s.example/api?") => {
+  const asked: string[] = [];
+  const fake = async (url: string | URL | Request) => {
+    const at = new URL(url instanceof Request ? url.url : url);
+    asked.push(at.href);
+    return respond(at);
+  };
+  spyOn(globalThis, "fetch").mockImplementation(Object.assign(fake, { preconnect: fetch.preconnect }));
+  const urls = ["q", "query", "search"].map((k) => `${start}${k}={query}`);
+  return { found: await guess("x", { urls, word: "1080p", options: {} }), asked };
+};
+
+test.each([
+  ["q", "json", json, 2],
+  ["query", "json", json, 3],
+  ["search", "json", json, 4],
+  ["q", "rss", rss, 2],
+  ["query", "rss", rss, 3],
+  ["search", "rss", rss, 4],
+] as const)("a site that searches by %s, in %s", async (key, format, answer, requests) => {
+  // Mostly 720p, so a list that is not searched shows it by its titles.
+  const latest = [...TITLES, "Orbital.Decay.720p", "Quiet.Signal.S01.720p"];
+  const { found, asked } = await guessing(site(key, answer, latest));
+  expect(unwrap(found)).toMatchObject({
+    spec: { url: `https://s.example/api?${key}={query}`, format },
+    releases: [{ title: TITLES[0] }, { title: TITLES[1] }],
+  });
+  expect(asked).toHaveLength(requests);
+});
+
+test("the parameters already there stay", async () => {
+  const start = "https://s.example/api?sort=new&cat=1&";
+  const { found, asked } = await guessing(site("query", json), start);
+  expect(unwrap(found).spec).toMatchObject({ url: `${start}query={query}` });
+  expect(asked.every((url) => url.startsWith(start))).toBe(true);
+});
+
+test.each([
+  ["JSON", json, TITLES],
+  ["RSS", rss, TITLES],
+  ["JSON, all of it 1080p", json, TITLES.slice(0, 2)],
+  ["RSS, all of it 1080p", rss, TITLES.slice(0, 2)],
+  ["nothing at all", json, []],
+])("a site that ignores them all has no search: %s", async (_, answer, latest) => {
+  const { found, asked } = await guessing(site(undefined, answer, latest));
+  expect(found).toBeErr(expect.objectContaining({ code: "indexer_no_query" }));
+  expect(asked.length).toBeLessThanOrEqual(6);
+});
+
+test("a site that wants its own parameter, or says nothing found with a 404, is still found", async () => {
+  const { found } = await guessing((url) => {
+    const word = url.searchParams.get("search");
+    return word === null
+      ? new Response("search is required", { status: 400 })
+      : word === "1080p"
+        ? json(TITLES.slice(0, 2))
+        : new Response("", { status: 404 });
+  });
+  expect(unwrap(found).spec).toMatchObject({ url: "https://s.example/api?search={query}" });
+});
+
+test.each([
+  [401, "indexer_refused"],
+  [403, "indexer_refused"],
+  [429, "indexer_http"],
+  [503, "indexer_http"],
+])("a %i ends the guessing after one request", async (status, code) => {
+  const { found, asked } = await guessing(() => new Response("", { status }));
+  expect(found).toBeErr(expect.objectContaining({ code }));
+  expect(asked).toHaveLength(1);
+});
+
+test("a dead host ends the guessing after one request", async () => {
+  const { found, asked } = await guessing(() => Promise.reject(new Error("refused")));
+  expect(found).toBeErr(expect.objectContaining({ code: "indexer_unreachable" }));
+  expect(asked).toHaveLength(1);
+});
+
+test("a refusal of the nonsense word is no proof", async () => {
+  const { found, asked } = await guessing((url) =>
+    url.searchParams.get("q") === "1080p" ? json(TITLES) : new Response("", { status: 429 }),
+  );
+  expect(found).toBeErr(expect.objectContaining({ code: "indexer_http" }));
+  expect(asked).toHaveLength(2);
 });

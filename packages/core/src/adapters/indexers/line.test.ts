@@ -103,19 +103,41 @@ test.each([
 test.each([
   ["json.example/s?q=x", "indexer_bad_url"],
   ["https://", "indexer_bad_url"],
-  ["https://s.example/browse", "indexer_no_query"],
-  ["https://s.example/#/search?q=x", "indexer_no_query"],
-  ["https://s.example/api/search/json?sort=new", "indexer_no_query"],
-  ["https://s.example/rss?quality=1080p", "indexer_no_query"],
   ["http://127.0.0.1:9117/api/v2.0/indexers/fake/results/torznab/", "indexer_needs_key"],
   ["http://127.0.0.1:9696/1/api", "indexer_needs_key"],
-  ["https://site.example/1/api?sort=new", "indexer_no_query"],
   ["https://s.example/s?q=x#hsah=ih", "indexer_bad_option"],
   ["https://s.example/s?apikey=***&q=x", "indexer_key_missing"],
   ["https://s.example/s?q=x#kinds=tv", "indexer_bad_option"],
-  ["https://s.example/rss?s=seeders&cat=1", "indexer_no_query"],
 ])("a line that cannot be an indexer says why: %s", (line, code) => {
   expect(parseLine(line)).toBeErr(expect.objectContaining({ code }));
+});
+
+test.each([
+  ["https://s.example/browse", "https://s.example/browse?", ["q", "query", "search"]],
+  ["https://s.example/#/search?q=x", "https://s.example/?", ["q", "query", "search"]],
+  [
+    "https://s.example/api/search/json?sort=new",
+    "https://s.example/api/search/json?sort=new&",
+    ["q", "query", "search"],
+  ],
+  ["https://s.example/rss?quality=1080p&", "https://s.example/rss?quality=1080p&", ["q", "query", "search"]],
+  ["https://site.example/1/api?sort=new", "https://site.example/1/api?sort=new&", ["q", "query", "search"]],
+  ["https://s.example/rss?s=seeders&cat=1", "https://s.example/rss?s=seeders&cat=1&", ["q", "query", "search"]],
+  ["https://s.example/rss?search=1", "https://s.example/rss?search=1&", ["q", "query"]],
+])("an address without a search gets guesses: %s", (line, start, keys) => {
+  expect(parseLine(line)._unsafeUnwrap()).toMatchObject({
+    state: "unsearched",
+    urls: keys.map((k) => `${start}${k}={query}`),
+    word: "1080p",
+  });
+});
+
+test.each(["q", "query", "search"])("an empty %s is filled, not added again", (key) => {
+  expect(parseLine(`https://s.example/s?${key}=&sort=new`)._unsafeUnwrap()).toMatchObject({
+    state: "found",
+    url: `https://s.example/s?${key}={query}&sort=new`,
+    word: "1080p",
+  });
 });
 
 test("names come from the site and stay unique", () => {

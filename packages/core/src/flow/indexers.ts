@@ -1,6 +1,7 @@
 import {
   configIndexerSpecs,
   detect,
+  guess,
   indexerFrom,
   type IndexerSpec,
   type Line,
@@ -120,6 +121,7 @@ const about = (l: Line, entries: IndexerEntry[]) =>
   entries.find(({ name, spec }) => {
     if (l.name !== undefined && named(name) !== l.name) return false;
     if (l.state === "found") return spec.kind === "custom" && spec.url === l.url;
+    if (l.state === "unsearched") return spec.kind === "custom" && l.urls.includes(spec.url);
     const [a, b] = [plain(spec), plain(l.spec)];
     if (a.url !== b.url || a.kind !== b.kind) return false;
     return l.state === "known" || a.kind !== "torznab" || b.kind !== "torznab" || a.api_key === b.api_key;
@@ -134,7 +136,7 @@ const look =
     if (parsed.isErr()) return refused("indexer", parsed.error);
     const l = parsed.value;
     const here = about(l, entries);
-    const called = here?.name ?? l.name ?? new URL(l.state === "found" ? l.url : l.spec.url).hostname;
+    const called = here?.name ?? l.name ?? new URL("spec" in l ? l.spec.url : line.trim()).hostname;
     const { name, enabled } = l;
     // What works is kept; what does not only when that loses nothing.
     const tested = (spec: IndexerSpec, complete: boolean) =>
@@ -143,10 +145,10 @@ const look =
           ? { check, keep: { name, enabled, spec }, over: here?.name }
           : { check, spec },
       );
-    if (l.state !== "found") return tested(l.spec, l.state === "complete");
+    if ("spec" in l) return tested(l.spec, l.state === "complete");
     // Detection must not undo a mapping made by hand, so a known address only changes in what the line says.
     if (here?.spec.kind === "custom") return tested({ ...here.spec, ...l.options }, false);
-    return detect(called, l)
+    return (l.state === "found" ? detect(called, l) : guess(called, l))
       .andThen(({ spec, releases, problem }): RA<Looked> =>
         problem || !spec
           ? refused(called, problem ?? fail("indexers", "nothing found")).map((r) => ({ ...r, spec }))
