@@ -151,7 +151,8 @@ Skoop ships no indexers, and doesn't need Jackett or Prowlarr to reach one. Past
 Settings › Indexers, one per line:
 
 - **JSON / RSS site**: the address of a search on the site's API or feed, such as
-  `https://json.example/search?q=test`. Skoop swaps the search word, or put `{query}` where it goes.
+  `https://json.example/search?q=test`. Skoop swaps the search word. If it
+  can't tell which word that is, paste a search for `1080p`.
 - **Torznab**: the Torznab or Newznab URL with its API key, `https://torznab.example/api?apikey=…`,
   from the site or from Jackett or Prowlarr.
 

@@ -101,6 +101,27 @@ test.each([[["1,234", "0"]], [[120, 0, -1]], [["120", "0", "N/A"]]])(
   },
 );
 
+test("one-letter field names: by name and by what is in them", async () => {
+  const item = {
+    pk: "94f999",
+    n: "Dune.2021.1080p",
+    a: 1795190266,
+    c: "Movies",
+    s: 4445809629,
+    se: 18,
+    le: 0,
+    h: HASH,
+  };
+  const d = await look(JSON.stringify({ page_size: 50, results: [item, { ...item, se: 0, le: 6 }] }));
+  expect(d.spec).toMatchObject({ items: "results", title: "n", hash: "h", size: "s", seeders: "se" });
+  expect(d.releases[0]).toMatchObject({ sizeBytes: 4445809629, seeders: 18 });
+});
+
+test("a season is neither a size nor seeders", async () => {
+  const d = await look(JSON.stringify([{ title: "A", hash: HASH, s: 1, se: 2, e: 3 }]));
+  expect(d.spec).toMatchObject({ size: undefined, seeders: undefined });
+});
+
 test("a size in kilobytes is left out", async () => {
   const d = await look(JSON.stringify([{ title: "A", hash: HASH, size_kb: 4200000 }]));
   expect(d.spec).toMatchObject({ size: undefined });

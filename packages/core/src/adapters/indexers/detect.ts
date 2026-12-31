@@ -50,13 +50,30 @@ const linkScore = (c: Column) =>
 // every bitrate window.
 const sizeScore = (c: Column) =>
   !/(size|bytes|length)(in)?(b|bytes)?$/.test(own(c.name))
-    ? 0
+    ? // One letter says little, so most values have to be the size of a release.
+      /^(s|sz)$/.test(own(c.name)) &&
+      all(c, (x) => /^\d+$/.test(x) || /^\s*\d+(\.\d+)?\s*[kmgt]i?b\s*$/i.test(x)) &&
+      share(c, (x) => !/^\d+$/.test(x) || Number(x) >= 1e7) > 0.5
+      ? 0.5
+      : 0
     : all(c, (x) => /^\d+$/.test(x)) && c.values.some((x) => Number(x) >= 1e6)
       ? 2
       : all(c, (x) => /^\s*\d+(\.\d+)?\s*([kmgt]i?b|b)\s*$/i.test(x))
         ? 1
         : 0;
 const SEEDERS = /^(num|total)?seed(er)?s?(count|num|total)?$/;
+// Beside its leechers only: `s` and `se` may as well be a season.
+const SHORT_SEEDERS = /^(s|se|sd|sds)$/;
+const LEECHERS = /^(l|le|lc|lch|pe|leech(er)?s?)$/;
+const isCount = (x: string) => /^\d{1,6}$/.test(x);
+const seedersScore = (c: Column, columns: Column[]) =>
+  share(c, (x) => seedersIn(x) !== undefined) >= 0.5 && (SEEDERS.test(own(c.name)) || SEEDERS.test(letters(c.name)))
+    ? 2
+    : SHORT_SEEDERS.test(own(c.name)) &&
+        all(c, isCount) &&
+        columns.some((l) => LEECHERS.test(own(l.name)) && all(l, isCount))
+      ? 1
+      : 0;
 
 const fieldsOf = (columns: Column[]): Fields => ({
   title: best(columns, titleScore),
@@ -64,11 +81,7 @@ const fieldsOf = (columns: Column[]): Fields => ({
   magnet: best(columns, (c) => (all(c, (x) => /^magnet:\?/i.test(x)) ? 1 : 0)),
   link: best(columns, linkScore),
   size: best(columns, sizeScore),
-  seeders: best(columns, (c) =>
-    share(c, (x) => seedersIn(x) !== undefined) >= 0.5 && (SEEDERS.test(own(c.name)) || SEEDERS.test(letters(c.name)))
-      ? 1
-      : 0,
-  ),
+  seeders: best(columns, (c) => seedersScore(c, columns)),
 });
 const located = (f: Fields) => f.hash !== undefined || f.magnet !== undefined || f.link !== undefined;
 
