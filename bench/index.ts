@@ -10,7 +10,7 @@ import { measure } from "mitata";
 import { boxes } from "../packages/api/src/mp4";
 import { hwaccel } from "../packages/core/src/adapters/hwaccel";
 import { ffprobe } from "../packages/core/src/adapters/probe";
-import { cueTimes } from "../packages/core/src/plan/matroska";
+import { cuePoints } from "../packages/core/src/plan/matroska";
 import { CHROMA_RATE, sharedRun } from "../packages/core/src/plan/skips";
 import { ffmpegArgs } from "../packages/core/src/plan/trickplay";
 
@@ -82,7 +82,7 @@ const awaited =
     await f();
 const benches: [string, () => unknown, object?][] = [
   ["sharedRun 5min×5min", () => sharedRun(a, b, { minFrames: 40 })],
-  ["cueTimes 2h mkv", awaited(() => cueTimes(long))],
+  ["cuePoints 2h mkv", awaited(() => cuePoints(long))],
   [
     "mp4 boxes 30s fmp4",
     async () => {

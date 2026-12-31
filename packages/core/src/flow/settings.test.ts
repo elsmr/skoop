@@ -282,7 +282,7 @@ test("a value the daemon could not start or be reached with is refused", async (
     expect([key, value, r.isErr()]).toEqual([key, value, true]);
     if (message) expect(r).toBeErr(refusal(key, message));
   }
-  expect(await s.save({ "clients.builtin.download_dir": "/dev/null/x" })).toBeErr(
+  expect(await s.save({ "clients.builtin.download_dir": join(import.meta.path, "x") })).toBeErr(
     expect.objectContaining({ code: "root_not_writable" }),
   );
   expect(await s.save({ "players.jellyfin.url": "http://a:b@nas", "players.jellyfin.api_key": "k" })).toBeErr(

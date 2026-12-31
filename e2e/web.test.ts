@@ -843,9 +843,16 @@ const onWindows = async (path: string, tag = true) => {
       __TAURI__: { core: { invoke }, event: { listen: async () => () => {} } },
       __TAURI_INTERNALS__: { invoke },
     });
-    document.addEventListener("readystatechange", () => (document.documentElement.dataset.desktop = "windows"), {
-      once: true,
-    });
+    document.addEventListener(
+      "readystatechange",
+      () => {
+        const root = document.documentElement;
+        root.dataset.desktop = "windows";
+        // The app's scroll bars lie over the page (tauri.conf.json); Chromium on Linux keeps room for its own, even hidden.
+        root.style.scrollbarGutter = "auto";
+      },
+      { once: true },
+    );
   });
   await context.addInitScript(await Bun.file(join(import.meta.dir, "../packages/desktop/src/titlebar.js")).text());
   const p = await context.newPage();
