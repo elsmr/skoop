@@ -372,7 +372,7 @@
   "state_downloading": "Downloading",
   "state_waiting": "Waiting",
   "state_starting": "Starting",
-  "arriving_plays": "{percent} downloaded, plays now",
+  "arriving_plays": "{percent} downloaded, playable",
   "state_failed": "Failed",
   "paused": "Paused",
   "fetching_metadata": "Finding peers and fetching the file list",
