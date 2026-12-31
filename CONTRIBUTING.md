@@ -246,8 +246,8 @@ Four components have their own version, changelog and release: the server `skoop
 (`packages/cli`: binaries, image, Homebrew formula), the web app `@skoop/web`, the desktop app
 `@skoop/desktop` and the TV app `@skoop/tv`. A PR that should ship adds a changeset: `bunx
 changeset`, pick each component it changes, then patch, minor or major, and write the line that
-goes in that package's `CHANGELOG.md`. The web app ships inside the server, so a web changeset
-patch-bumps the server too. On merge, the `release` workflow runs `packaging/version.sh`
+goes in that package's `CHANGELOG.md`. The web app ships inside the server and the server inside
+the desktop app, so a web changeset patch-bumps both, and a server one the desktop app. On merge, the `release` workflow runs `packaging/version.sh`
 (`changeset version`, then which versions moved), commits the bumps to main as `dev: release
 server 0.1.4, web 0.1.1` and publishes a release per moved component:
 

@@ -104,6 +104,9 @@
     "packages/desktop": {
       "name": "@skoop/desktop",
       "version": "0.2.1",
+      "dependencies": {
+        "skoop": "workspace:*",
+      },
     },
     "packages/receiver": {
       "name": "@skoop/receiver",
