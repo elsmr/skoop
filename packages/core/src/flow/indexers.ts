@@ -13,7 +13,7 @@ import {
 import type { Config } from "../config";
 import type { Db } from "../db";
 import type { IndexerRow } from "../db/schema";
-import { type Check, Trackers, invalid, type Indexer, type IndexerEntry } from "@skoop/contract";
+import { type Check, Trackers, invalid, type Indexer, type IndexerEntry, type Release } from "@skoop/contract";
 import { getSetting, listIndexers, putIndexer, TRACKERS_KEY } from "../db/settings";
 import {
   err,
@@ -41,12 +41,34 @@ export const indexerEntries = (config: Config, db: Db): R<IndexerEntry[]> =>
       .map((r) => ({ name: r.name, source: "web" as const, enabled: r.enabled, spec: r.spec })),
   ]);
 
+// Many sites give only a hash, and DHT alone finds few peers for it, on a new install often none.
+// From https://github.com/ngosang/trackerslist, trackers_best.
+export const PUBLIC_TRACKERS = [
+  "udp://tracker.opentrackr.org:1337/announce",
+  "udp://open.stealth.si:80/announce",
+  "udp://tracker.torrent.eu.org:451/announce",
+  "udp://open.demonii.com:1337/announce",
+  "udp://exodus.desync.com:6969/announce",
+  "udp://explodie.org:6969/announce",
+  "udp://open.tracker.cl:1337/announce",
+  "udp://tracker.qu.ax:6969/announce",
+  "udp://tracker.theoks.net:6969/announce",
+  "udp://tracker.dler.org:6969/announce",
+];
+
 // Like indexers, config.toml is the operator's word: a non-empty
 // [indexers].trackers locks the list and the web app only reads it.
+// An empty list saved in the web app means none.
 export const defaultTrackers = (config: Config, db: Db): R<string[]> =>
   config.indexers.trackers.length
     ? ok(config.indexers.trackers)
-    : getSetting(db, TRACKERS_KEY, Trackers).map((saved) => saved ?? []);
+    : getSetting(db, TRACKERS_KEY, Trackers).map((saved) => saved ?? PUBLIC_TRACKERS);
+
+// A magnet that names no tracker was made from a hash while there were none to add.
+export const withTrackers = (release: Release, trackers: string[]): Release =>
+  release.magnet && !/[?&]tr(\.\d+)?=/.test(release.magnet)
+    ? { ...release, magnet: [release.magnet, ...trackers.map((t) => `tr=${encodeURIComponent(t)}`)].join("&") }
+    : release;
 
 // Read on every search, so a change in the web app applies to the next one.
 export const activeIndexers = (config: Config, db: Db): R<Indexer[]> =>

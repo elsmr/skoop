@@ -226,8 +226,9 @@ free. When a kind lists several folders, a title is read from all of them, and a
 where there is room, preferring the drive that already holds the title, then one it can hardlink
 to. While a drive is unplugged, downloads for its titles wait instead of fetching them again.
 
-Indexers that return bare info hashes instead of magnets need announce URLs under Settings ›
-Trackers; without them those downloads find peers through DHT alone.
+Indexers that return bare info hashes instead of magnets get the announce URLs under Settings ›
+Trackers, which starts with a few public ones; with that list emptied those downloads find peers
+through DHT alone.
 
 ### Follows
 
@@ -682,7 +683,7 @@ order = ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]   # keyless ones work 
 # hash = "infohash"                    # at least one of hash | magnet | link (a .torrent URL)
 # size = "size_bytes"                  # bytes or "1.5 GiB"; rss default <size> / enclosure length
 # seeders = "seeders"
-# trackers = ["udp://…/announce"]      # added to magnets built from a bare hash; DHT only when omitted
+# trackers = ["udp://…/announce"]      # added to magnets built from a bare hash; the web app's list when omitted
 # [indexers.torznab.jackett]           # any Torznab/Newznab endpoint: Jackett, Prowlarr, private trackers
 # url = "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab"
 # api_key = "…"

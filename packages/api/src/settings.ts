@@ -18,7 +18,6 @@ import {
   playbackView,
   savePlayback,
   deleteIndexer,
-  deleteSetting,
   indexerEntries,
   indexerFrom,
   indexerLine,
@@ -193,7 +192,7 @@ export const settingsHandlers = (
     setTrackers: ({ body: p }) =>
       (config.indexers.trackers.length
         ? errAsync(invalid("trackers come from config.toml; edit them there", "trackers_from_config"))
-        : lift(p.trackers.length ? putSetting(db, TRACKERS_KEY, p.trackers) : deleteSetting(db, TRACKERS_KEY))
+        : lift(putSetting(db, TRACKERS_KEY, p.trackers))
       ).andThen(trackersView),
     // The external torrent client; none saved means builtin takes everything.
     getClients: () => lift(clientsView(config, db)),

@@ -906,7 +906,7 @@
   "library_folders_hint": "Several folders per kind spread the library over drives: a title is read from all of them, and a download goes where there is room, preferring the drive that already has the title.",
   "trackers_saved": "Trackers saved",
   "trackers_what_for": "What trackers are for",
-  "trackers_intro": "Trackers help find peers when an indexer lists none of its own. Without any, Skoop has only DHT to find them.",
+  "trackers_intro": "Trackers help find peers when an indexer lists none of its own. Skoop starts with a few public ones. Without any, it has only DHT to find peers.",
   "tracker_announce_urls": "Tracker announce URLs",
   "n_not_announce_url": "{count} not an announce URL: {first}",
   "n_trackers": "{count} trackers",

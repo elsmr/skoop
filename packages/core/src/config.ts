@@ -319,7 +319,7 @@ const Raw = v.strictObject({
         trackers: v.optional(
           doc(
             v.array(v.string()),
-            "Announce URLs for custom indexers that set none of their own; DHT only when empty. When set, the web app's Settings › Trackers is read-only; leave it out to manage the list there.",
+            "Announce URLs for custom indexers that set none of their own. Empty: the web app's list, which starts with a few public ones. When set, the web app's Settings › Trackers is read-only; leave it out to manage the list there.",
           ),
           [],
         ),
