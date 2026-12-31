@@ -271,6 +271,38 @@ async fn context_menu(
         .map_err(|e| e.to_string())
 }
 
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Editing {
+    Field,
+    Password,
+    // Text that cannot be changed.
+    Selection,
+}
+
+// The menu for text (editmenu.js). The page is not told what is chosen, and
+// what an entry does is what its key does: a paste is the user's own.
+#[tauri::command]
+fn edit_menu(app: AppHandle, window: WebviewWindow, kind: Editing) -> Result<(), String> {
+    let menu = || {
+        let cut = PredefinedMenuItem::cut(&app, None)?;
+        let copy = PredefinedMenuItem::copy(&app, None)?;
+        let paste = PredefinedMenuItem::paste(&app, None)?;
+        let all = PredefinedMenuItem::select_all(&app, None)?;
+        match kind {
+            Editing::Field => Menu::with_items(&app, &[&cut, &copy, &paste, &all]),
+            Editing::Password => Menu::with_items(&app, &[&paste, &all]),
+            Editing::Selection => Menu::with_items(&app, &[&copy]),
+        }
+    };
+    let menu = menu().map_err(|e| e.to_string())?;
+    // After this call returns, as the menu holds the main thread while it is open.
+    app.run_on_main_thread(move || {
+        let _ = window.popup_menu(&menu);
+    })
+    .map_err(|e| e.to_string())
+}
+
 // Which page of the window's, counted from launch, is showing, and which last
 // said it leaves room for the window's buttons (titlebar.js).
 #[derive(Default)]
@@ -932,6 +964,7 @@ fn grant(app: &AppHandle, connection: &Connection, landing: &Url) -> Result<(), 
         .permission("allow-set-builtin")
         .permission("allow-switch-server")
         .permission("allow-context-menu")
+        .permission("allow-edit-menu")
         .permission("allow-own-title-bar")
         .permission("allow-app-menu")
         .permission("allow-open-settings")
@@ -1240,12 +1273,6 @@ const STATS: &[&str] = &[
     "audio-codec-name",
 ];
 
-// The browser's menu (Back, Reload, Print), but not the one to cut and paste
-// with in a text field. Pages show menus of their own by context_menu.
-const NO_BROWSER_MENU: &str = r#"addEventListener("contextmenu", (e) => {
-  if (!e.composedPath()[0]?.closest?.("input, textarea, [contenteditable]")) e.preventDefault();
-});"#;
-
 fn main() {
     let context = tauri::generate_context!();
     let version = context.package_info().version.to_string();
@@ -1313,7 +1340,7 @@ fn main() {
                      if (!mark()) document.addEventListener(\"readystatechange\", mark, {{ once: true }}); }})();\n{}\n{}",
                     std::env::consts::OS,
                     include_str!("titlebar.js"),
-                    if cfg!(debug_assertions) { "" } else { NO_BROWSER_MENU }
+                    if cfg!(debug_assertions) { "" } else { include_str!("editmenu.js") }
                 ))
                 .on_page_load(|webview, load| on_page_load(webview.app_handle(), load.event(), load.url()))
                 .build(),
@@ -1369,10 +1396,13 @@ fn main() {
                         .controller()
                         .CoreWebView2()
                         .and_then(|w| w.Settings())
-                        .and_then(|s| s.SetIsBuiltInErrorPageEnabled(false))
+                        .and_then(|s| {
+                            s.SetAreDefaultContextMenusEnabled(cfg!(debug_assertions))?;
+                            s.SetIsBuiltInErrorPageEnabled(false)
+                        })
                 };
                 if let Err(e) = off {
-                    eprintln!("the webview's error page: {e}");
+                    eprintln!("the webview's menu and error page: {e}");
                 }
             })?;
             #[cfg(target_os = "macos")]
@@ -1511,6 +1541,7 @@ fn main() {
             own_title_bar,
             app_menu,
             context_menu,
+            edit_menu,
             connect,
             connections,
             adopt,
