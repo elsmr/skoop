@@ -4120,7 +4120,7 @@
         },
         "base": {
           "type": "string",
-          "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+          "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
         },
         "resolutions": {
           "type": "array",
@@ -4333,21 +4333,35 @@
                 ],
                 "type": "string"
               },
+              "builtin": {
+                "type": "boolean"
+              },
               "layer": {
+                "$ref": "#/$defs/ProfileLayer"
+              },
+              "rules": {
                 "$ref": "#/$defs/ProfileLayer"
               }
             },
             "required": [
               "id",
               "label",
-              "source"
+              "source",
+              "builtin"
             ]
+          }
+        },
+        "over": {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         }
       },
       "required": [
         "default",
-        "profiles"
+        "profiles",
+        "over"
       ]
     },
     "ReceiverSubtitles": {

@@ -24,43 +24,58 @@ export const effectiveQuality = (
     profiles: { ...web.profiles, ...config.quality.profiles },
   }));
 
+// What config.toml sets over every profile, which no profile shows. `movie` and `episode` are always there.
+const over = ({ profile: _, profiles: __, movie, episode, ...rules }: Config["quality"]) => [
+  ...Object.keys(rules),
+  ...Object.entries({ movie, episode }).flatMap(([kind, l]) => (Object.keys(l).length ? [kind] : [])),
+];
+
 export const qualityView = (config: Config, db: Db): R<QualityView> =>
   saved(db).map((web) => {
-    const fromConfig = new Set(Object.keys(config.quality.profiles));
+    const mine = config.quality.profiles;
+    const all = { ...web.profiles, ...mine };
     return {
       default: config.quality.profile
         ? { name: config.quality.profile, source: "config" }
         : web.profile
           ? { name: web.profile, source: "web" }
           : { name: DEFAULT_PROFILE, source: "default" },
-      profiles: [
-        ...Object.keys(BUILTIN).map((id) => ({ id, label: BUILTIN_LABELS[id] ?? id, source: "builtin" as const })),
-        ...Object.entries(config.quality.profiles).map(([id, layer]) => ({
+      profiles: [...new Set([...Object.keys(BUILTIN), ...Object.keys(mine), ...Object.keys(web.profiles)])].map(
+        (id) => ({
           id,
-          label: layer.label ?? id,
-          source: "config" as const,
-          layer,
-        })),
-        ...Object.entries(web.profiles)
-          .filter(([id]) => !fromConfig.has(id) && !(id in BUILTIN))
-          .map(([id, layer]) => ({ id, label: layer.label ?? id, source: "web" as const, layer })),
-      ],
+          label: all[id]?.label ?? BUILTIN_LABELS[id] ?? id,
+          source: id in mine ? "config" : id in web.profiles ? "web" : "builtin",
+          builtin: id in BUILTIN,
+          layer: all[id],
+          rules: namedProfile(id, all),
+        }),
+      ),
+      over: over(config.quality),
     };
   });
 
-// The whole web overlay at once. Ids taken by a builtin or config.toml are
-// refused rather than silently hidden; the default has to resolve against
-// what will be in force, so a `base` loop or a deleted default fails here.
+// Nothing would fit such a window, or there could be no such count.
+const impossible = ({ min_seeders = 0, bitrate = {} }: ProfileLayer) =>
+  min_seeders < 0 || Object.values(bitrate).some(({ min = 0, max = Infinity }) => min < 0 || min >= max);
+
+// The whole web overlay at once. Ids taken by config.toml are refused rather
+// than silently hidden; one of a builtin takes its place. The default has to
+// resolve against what will be in force, so a `base` loop or a deleted default
+// fails here.
 export const saveQuality = (config: Config, db: Db, p: QualityOverlay): R<QualityView> => {
   if (p.profile !== undefined && config.quality.profile !== undefined)
     return err(invalid("the default profile comes from config.toml; edit it there", "profile_from_config"));
-  const taken = Object.keys(p.profiles).find((id) => id in BUILTIN || id in config.quality.profiles);
-  if (taken)
+  const taken = Object.keys(p.profiles).find((id) => id in config.quality.profiles);
+  if (taken) return err(invalid(`'${taken}' is a config.toml profile`, "profile_from_config_named", { name: taken }));
+  const wrong = Object.entries(p.profiles).find(([, l]) => impossible(l))?.[0];
+  if (wrong)
     return err(
       invalid(
-        `'${taken}' is a ${taken in BUILTIN ? "builtin" : "config.toml"} profile`,
-        taken in BUILTIN ? "profile_is_builtin" : "profile_from_config_named",
-        { name: taken },
+        `'${wrong}': numbers must not be negative, and a bitrate's min must be below its max`,
+        "profile_numbers",
+        {
+          name: wrong,
+        },
       ),
     );
   const all = { ...p.profiles, ...config.quality.profiles };

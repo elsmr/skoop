@@ -2,6 +2,8 @@ import { Field, Locked, Skeleton, Switch, toast } from "@skoop/ui";
 import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
 import { playback } from "@/api/settings";
+import { desktop } from "@/player/native";
+import { MiniPlayer } from "./Browser";
 import { Advanced, Setting, SettingsForm, SettingsPage } from "./Setting";
 
 // What ffmpeg calls each way to a graphics card, and what people do.
@@ -49,6 +51,8 @@ const WhileDownloading = () => {
 
 export const PlaybackTab = () => (
   <div className="space-y-8">
+    {/* The desktop shell plays through mpv, which cannot draw in a corner. */}
+    {!desktop() && <MiniPlayer />}
     <WhileDownloading />
     <SettingsPage>
       <SettingsForm>

@@ -4,31 +4,18 @@ import { type Service, ServicePicker, useWorking } from "./Services";
 import { Advanced, OrderSetting, Setting, SettingsForm, SettingsPage, texts } from "./Setting";
 
 const IN_USE = "enrich.subtitles.providers";
-const OPENSUBTITLES = "enrich.subtitles.opensubtitles";
 const SITES: Service[] = [
   {
     id: "subdl",
     name: "SubDL",
-    about: msg.subs_subdl,
     href: "https://subdl.com/panel/api",
     keys: ["enrich.subtitles.subdl.api_key"],
   },
   {
     id: "opensubtitles",
     name: "OpenSubtitles",
-    about: msg.subs_opensubtitles,
     href: "https://www.opensubtitles.com/en/consumers",
-    refused: msg.subs_opensubtitles_refused,
-    keys: [`${OPENSUBTITLES}.api_key`, `${OPENSUBTITLES}.user`, `${OPENSUBTITLES}.pass`],
-    fields: (
-      <>
-        <Setting k={`${OPENSUBTITLES}.api_key`} label={msg.api_key()} />
-        <div className="grid gap-4 sm:grid-cols-2 sm:gap-3">
-          <Setting k={`${OPENSUBTITLES}.user`} label={msg.username()} />
-          <Setting k={`${OPENSUBTITLES}.pass`} label={msg.password()} />
-        </div>
-      </>
-    ),
+    keys: ["enrich.subtitles.opensubtitles.api_key"],
   },
 ];
 

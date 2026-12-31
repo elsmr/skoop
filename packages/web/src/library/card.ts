@@ -77,6 +77,8 @@ export type Tag = { tone: "glass" | "quiet"; text: string };
 type Options = {
   // In the Continue watching row, which the menu can take the title off.
   resume: boolean;
+  // Asked for, and no download yet.
+  starting?: boolean;
   // The built-in player is preferred, so the card offers Play.
   direct: boolean;
   // Rating sources the user shows; unset = all.
@@ -112,13 +114,15 @@ export const cardView = (t: Title, watch: WatchState | undefined, o: Options) =>
       : p?.kind === "indexing"
         ? { tone: "quiet", text: msg.preparing() }
         : undefined;
-  const fetching = download?.hold
-    ? [HOLD[download.hold]()]
-    : ready
-      ? [msg.foundation_ready_of(ready)]
-      : download
-        ? [msg.state_downloading(), percent(download.ratio)]
-        : undefined;
+  const fetching = o.starting
+    ? [msg.state_starting()]
+    : download?.hold
+      ? [HOLD[download.hold]()]
+      : ready
+        ? [msg.foundation_ready_of(ready)]
+        : download
+          ? [msg.state_downloading(), percent(download.ratio)]
+          : undefined;
   const state = p
     ? list([p.kind === "download" ? msg.state_downloading() : "", ...statusLines(p)].filter(Boolean))
     : seeding

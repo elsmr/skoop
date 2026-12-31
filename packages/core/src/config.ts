@@ -264,12 +264,12 @@ const Raw = v.strictObject({
         profile: v.optional(
           doc(
             v.string(),
-            "Default quality profile: uhd (built in, default), hd, compact, or one from [quality.profiles].",
+            "Default quality profile. Built in: uhd (the default), uhd-sdr, uhd-compact, hd, compact and 720p; or one from [quality.profiles].",
           ),
         ),
         profiles: doc(
           optionalRecord(ProfileLayer),
-          "Your own quality profiles, each layered on its `base`. Select with quality.profile, --quality, or [titles].",
+          "Your own quality profiles, each layered on its `base`; one named like a built-in profile takes its place. Select with quality.profile, --quality, or [titles].",
         ),
         ...ProfileLayer.entries,
         movie: v.optional(doc(ProfileLayer, "Tweaks applied to movies only."), {}),
@@ -319,7 +319,7 @@ const Raw = v.strictObject({
         trackers: v.optional(
           doc(
             v.array(v.string()),
-            "Announce URLs for custom indexers that set none of their own; DHT only when empty. When set, the web app's Settings › Trackers is read-only; leave it out to manage the list there.",
+            "Announce URLs for custom indexers that set none of their own. Empty: the web app's list, which starts with a few public ones. When set, the web app's Settings › Trackers is read-only; leave it out to manage the list there.",
           ),
           [],
         ),

@@ -38,7 +38,7 @@ export const PlayerLayer = ({ over, libUrl }: { over: PlayerOver; libUrl: string
   const watch = useWatch((s) => s.watch);
   // mpv draws only under the full-size player: in the desktop shell a corner
   // or a floating window would be sound without a picture.
-  const miniPlayer = usePrefs((s) => s.miniPlayer ?? true) && !desktop();
+  const miniPlayer = usePrefs((s) => s.miniPlayer ?? false) && !desktop();
   // The player reports as it goes; the title page underneath catches up when it
   // closes, once the corner has landed: its re-render would stall the shrink.
   // A page loaded straight onto the player still needs its saved position.

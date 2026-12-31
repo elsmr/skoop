@@ -1,10 +1,12 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
+import { buildAdapters } from "../adapters";
 import { parseConfig } from "../config";
 import { openDb } from "../db";
 import { unwrap } from "../test";
 import { checkService, collectChecks } from "./doctor";
+import { openSettings } from "./settings";
 
 const run = async (enrich: Record<string, unknown>, auth?: Record<string, unknown>, name = "subtitles") => {
   const dir = await mkdtemp(`${tmpdir()}/skoop-doctor-`);
@@ -33,6 +35,39 @@ test("one service is tried by name, also when the order leaves it out; a refused
   ]);
   expect(fetched).toHaveBeenCalledTimes(1);
   expect(await checkService(config, "plex")).toBeOk([]);
+  fetched.mockRestore();
+});
+
+test("an MDBList key saved in the app checks out and fills in scores", async () => {
+  const media = {
+    id: 1,
+    imdb_id: "tt0111161",
+    title: "Vellmar",
+    year: 1979,
+    type: "movie",
+    ratings: [
+      { source: "imdb", value: 8.1, score: 81 },
+      { source: "tomatoes", value: 90, score: 90 },
+    ],
+  };
+  const fetched = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: string | URL | Request) =>
+        (input instanceof Request ? input.url : String(input)).startsWith(
+          "https://api.mdblist.com/imdb/any/tt0111161/?apikey=k%2B1",
+        )
+          ? Response.json(media)
+          : new Response("no", { status: 404 }),
+      { preconnect: () => {} },
+    ),
+  );
+  const { config, save } = unwrap(openSettings({ path: "", file: {}, env: {} }, unwrap(openDb(":memory:"))));
+  unwrap(await save({ "metadata.mdblist.api_key": "k+1" }));
+  expect(await checkService(config, "mdblist")).toBeOk([{ name: "mdblist", ok: true, detail: "key ok" }]);
+  const provider = buildAdapters(config).metadata.find((p) => p.name === "mdblist");
+  expect(await provider?.get("tt0111161", "movie")).toBeOk(
+    expect.objectContaining({ ratings: { imdb: 8.1, rottenTomatoes: 90 } }),
+  );
   fetched.mockRestore();
 });
 

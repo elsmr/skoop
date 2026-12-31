@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
+import { useLocation } from "wouter";
 import { Button } from "@skoop/ui";
 import { useFetched } from "@/shared/hooks";
 import { byAiring, lastAired, ownTitle, shortKey } from "@/shared/format";
@@ -10,6 +11,8 @@ import type { PopOut } from "@/player/useChrome";
 import { useAudioLanguages, useLanguages, usePrefs } from "@/prefs";
 import type { MediaFile, PlayLink } from "@skoop/contract";
 import { useLive } from "@/api/status";
+import { useIsStarting } from "@/activity/starting";
+import { titlePath } from "@/routes";
 import { arrival } from "@/player/EpisodesPanel";
 import { arrived, diskMoments, liveSeasons } from "@/title/live";
 import { brings } from "@/title/play";
@@ -75,7 +78,7 @@ export const PlayerPage = ({
 }) => {
   const languages = useLanguages();
   const audioLanguages = useAudioLanguages();
-  const keep = usePrefs((p) => p.miniPlayer ?? true) && !desktop();
+  const keep = usePrefs((p) => p.miniPlayer ?? false) && !desktop();
   const cast = useLive((l) => l.cast);
   const watch = useWatch((s) => s.watch);
   // The daemon's indexing rows, for the preparing screen's progress.
@@ -142,12 +145,21 @@ export const PlayerPage = ({
     void items.index(imdbId, fileKey);
   };
   const ep = detail?.seasons.flatMap((s) => s.episodes).find((e) => e.key === fileKey);
-  if (unlisted)
+  // There is nothing to keep in the corner before there is a file.
+  const dismiss = useEffectEvent(() => onDismiss?.());
+  const empty = mini === true && !file;
+  useEffect(() => {
+    if (empty) dismiss();
+  }, [empty]);
+  const [, navigate] = useLocation();
+  const toTitle = () => navigate(titlePath(imdbId));
+  const starting = useIsStarting(imdbId) && !file;
+  if (starting || unlisted)
     return (
       <main className="absolute inset-0 grid place-items-center bg-scrim text-scrim-foreground">
         <div className="flex flex-col items-center">
-          <Preparing unlisted />
-          <Button variant="secondary" size="sm" onClick={onClose}>
+          <Preparing starting={starting} unlisted />
+          <Button variant="secondary" size="sm" onClick={toTitle}>
             {msg.back_to_the_title()}
           </Button>
         </div>
@@ -162,7 +174,7 @@ export const PlayerPage = ({
               ? msg.nothing_to_play_for_of({ key: shortKey(fileKey), title: detail.item.title })
               : msg.nothing_to_play_for({ key: shortKey(fileKey) })}
           </p>
-          <Button variant="secondary" size="sm" onClick={onClose}>
+          <Button variant="secondary" size="sm" onClick={toTitle}>
             {msg.back_to_the_title()}
           </Button>
         </div>

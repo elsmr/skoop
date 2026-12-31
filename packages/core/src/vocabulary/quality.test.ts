@@ -133,6 +133,25 @@ test("layers: named profile ← [quality] keys ← per-kind; bitrate merges per 
   expect(resolveProfile({}, {}, "movie").name).toBe("uhd");
 });
 
+test("a profile named like a builtin takes its place, and may start from it", () => {
+  expect(namedProfile("compact", { compact: { min_seeders: 1 } })).toEqual({ ...compact, min_seeders: 1 });
+  expect(namedProfile("compact", { compact: { base: "compact", min_seeders: 1 } })?.codecs).toEqual(["x265"]);
+  expect(namedProfile("mine", { mine: { base: "compact" }, compact: { base: "hd" } })).toEqual(hd);
+});
+
+test("uhd-sdr takes no HDR or Dolby Vision; uhd-compact takes small x265 only", () => {
+  const rejected = (profile: typeof uhd, tags: string, mbps: number) =>
+    score({ profile, ...movie, release: rel(`Harbor.Lights.2017.2160p.WEB-DL.${tags}`, mbps) }).rejected;
+  const sdr = BUILTINS["uhd-sdr"];
+  expect(rejected(sdr, "x265", 18)).toBeUndefined();
+  for (const hdr of ["HDR", "HDR10", "HDR10+", "HDR10Plus", "HDR10P", "HLG", "DV", "DoVi", "DV.HDR", "Dolby.Vision"])
+    expect([hdr, rejected(sdr, `${hdr}.x265`, 18)]).toEqual([hdr, expect.stringMatching(/not in profile/)]);
+  const small = BUILTINS["uhd-compact"];
+  expect(rejected(small, "HDR.x265", 8)).toBeUndefined();
+  expect(rejected(small, "HDR.x265", 18)).toMatch(/Mbps/);
+  expect(rejected(small, "HDR.x264", 8)).toMatch(/x264/);
+});
+
 test("a movie without a source tag is rejected; an episode is not", () => {
   const untagged = rel("H.2017.1080p.x264-GRP", 8);
   expect(score({ profile: uhd, ...movie, kind: "movie", release: untagged }).rejected).toMatch(/no source tag/);

@@ -4,7 +4,6 @@ import {
   type Hdr,
   RESOLUTIONS,
   type Resolution,
-  type Source,
   type Scored,
   type ProfileLayer,
 } from "@skoop/contract";
@@ -20,7 +19,7 @@ export type Window = { min: number; max: number };
 export type Profile = {
   resolutions: Resolution[];
   hdr: Hdr[];
-  sources: Source[];
+  sources: NonNullable<ProfileLayer["sources"]>;
   codecs: Codec[];
   // ISO 639-1 codes. Untagged releases are the original language and pass.
   audio: string[];
@@ -64,25 +63,41 @@ const HD: Profile = {
   bitrate: HD_BITRATE,
 };
 
+const UHD_SDR: Profile = { ...UHD, hdr: ["sdr"] };
+
 const COMPACT: Profile = {
+  ...HD,
   resolutions: ["1080p", "720p"],
-  hdr: ["sdr", "hdr", "dv+hdr", "dv"],
-  sources: ["web", "bluray", "remux", "hdtv"],
   codecs: ["x265"],
-  audio: ["en"],
-  reject: REJECT,
-  min_seeders: 5,
   bitrate: { "1080p": { min: 1.5, max: 6 }, "720p": { min: 0.8, max: 3 } },
 };
 
-export const BUILTIN: Record<string, Profile> = { uhd: UHD, hd: HD, compact: COMPACT };
+const UHD_COMPACT: Profile = {
+  ...UHD,
+  codecs: ["x265"],
+  bitrate: { "2160p": { min: 3, max: 15 }, ...COMPACT.bitrate },
+};
+
+const SMALL: Profile = { ...HD, resolutions: ["720p", "480p"] };
+
+export const BUILTINS = {
+  uhd: UHD,
+  "uhd-sdr": UHD_SDR,
+  "uhd-compact": UHD_COMPACT,
+  hd: HD,
+  compact: COMPACT,
+  "720p": SMALL,
+};
+export const BUILTIN: Record<string, Profile> = BUILTINS;
 // What a person sees where a profile is chosen; the key stays the id.
 export const BUILTIN_LABELS: Record<string, string> = {
   uhd: "4K, HDR preferred",
+  "uhd-sdr": "4K, SDR only",
+  "uhd-compact": "Compact 4K, x265",
   hd: "1080p",
   compact: "Compact 1080p, x265",
+  "720p": "720p",
 };
-export const BUILTINS = { uhd: UHD, hd: HD, compact: COMPACT };
 
 export const DEFAULT_PROFILE = "uhd";
 
@@ -122,19 +137,19 @@ export const layer = (base: Profile, over: ProfileLayer | undefined): Profile =>
       }
     : base;
 
-// A named profile: builtin, or a user profile layered on its `base`
-// (default: the default builtin, also for a `base` that names nothing). A
-// `base` chain that loops back is unknown.
+// A named profile: builtin, or a user profile layered on its `base`. Without
+// one, or with one that names nothing, that is the builtin of the same name,
+// which it takes the place of, else the default. A `base` chain that loops
+// back is unknown.
 export const namedProfile = (
   name: string,
   user: Record<string, ProfileLayer>,
   seen: ReadonlySet<string> = new Set(),
 ): Profile | undefined => {
   const builtin = BUILTIN[name];
-  if (builtin) return builtin;
   const u = user[name];
-  if (!u || seen.has(name)) return undefined;
-  if (!u.base || !(u.base in user || u.base in BUILTIN)) return layer(UHD, u);
+  if (!u || seen.has(name)) return builtin;
+  if (!u.base || !(u.base in user || u.base in BUILTIN)) return layer(builtin ?? UHD, u);
   const base = namedProfile(u.base, user, new Set([...seen, name]));
   return base ? layer(base, u) : undefined;
 };

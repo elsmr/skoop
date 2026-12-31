@@ -1,8 +1,8 @@
 import * as v from "valibot";
-import { ImdbId, type Kind, type MediaItem, type Metadata } from "@skoop/contract";
+import type { ImdbId, Kind, MediaItem, Metadata } from "@skoop/contract";
 import { toCheck } from "../check";
-import { getJson, qs, statusOf } from "../http";
-import { errAsync, okAsync } from "@skoop/std/result";
+import { getJson, qs, request, statusOf } from "../http";
+import { attemptAsync, errAsync, fail, okAsync, type RA } from "@skoop/std/result";
 
 // Ratings only: MDBList aggregates IMDb, Rotten Tomatoes and the rest and
 // keeps them fresh where OMDb has gone stale. Identity comes from the
@@ -13,29 +13,30 @@ const KIND = new Map<string, Kind>([
   ["show", "series"],
 ]);
 
-const Rating = v.object({ source: v.string(), value: v.nullish(v.number()) });
+// Its schema promises little, so a field of another shape reads as absent.
+const lenient = <T extends v.GenericSchema>(schema: T) => v.fallback(v.nullish(schema), undefined);
+const Num = v.union([v.number(), v.pipe(v.string(), v.nonEmpty(), v.transform(Number), v.finite())]);
 const Media = v.object({
-  imdb_id: v.nullish(ImdbId),
-  title: v.nullish(v.string()),
-  year: v.nullish(v.number()),
-  type: v.nullish(v.string()),
-  ratings: v.optional(v.array(Rating), []),
-  ids: v.nullish(v.object({ tmdb: v.nullish(v.number()) })),
+  title: lenient(v.string()),
+  year: lenient(Num),
+  type: lenient(v.string()),
+  ratings: lenient(v.array(lenient(v.object({ source: v.string(), value: lenient(Num) })))),
+  ids: lenient(v.object({ tmdb: lenient(Num) })),
 });
 type Media = v.InferOutput<typeof Media>;
 
 const rating = (m: Media, source: string) => {
-  const value = m.ratings.find((r) => r.source === source)?.value;
+  const value = m.ratings?.find((r) => r?.source === source)?.value;
   return value && value > 0 ? value : undefined;
 };
 
-export const toItem = (m: Media): MediaItem | undefined => {
+const toItem = (imdbId: ImdbId, m: Media): MediaItem | undefined => {
   const kind = m.type ? KIND.get(m.type) : undefined;
-  if (!kind || !m.imdb_id || !m.title) return undefined;
+  if (!kind || !m.title) return undefined;
   const imdb = rating(m, "imdb");
   const rottenTomatoes = rating(m, "tomatoes");
   return {
-    imdbId: m.imdb_id,
+    imdbId,
     kind,
     title: m.title,
     year: m.year ?? undefined,
@@ -47,19 +48,39 @@ export const toItem = (m: Media): MediaItem | undefined => {
   };
 };
 
+const KNOWN: ImdbId = "tt0111161";
+const Refusal = v.object({ error: v.string() });
+
 export const mdblist = (cfg: { api_key: string }): Metadata => {
   // `any` answers whatever the id is and names the kind; a typed lookup would
   // 404 for a show asked for as a movie.
-  const get = (id: ImdbId) => getJson("mdblist", `${BASE}/imdb/any/${id}/?${qs({ apikey: cfg.api_key })}`, Media);
+  const url = (id: ImdbId) => `${BASE}/imdb/any/${id}/?${qs({ apikey: cfg.api_key })}`;
+  // Asked once and whatever the status, since the body says why: a used-up day and a blocked account among them.
+  const check = (): RA<unknown> =>
+    request("mdblist", url(KNOWN), { anyStatus: true, headers: { Accept: "application/json" } }).andThen((res) =>
+      attemptAsync<unknown>("mdblist", res.json())
+        .mapErr(() => fail("mdblist", `HTTP ${res.status}, and the answer is not JSON`))
+        .andThen((body) => {
+          if (!res.ok) {
+            const why = v.is(Refusal, body) ? body.error : "no reason given";
+            const refused = fail("mdblist", `HTTP ${res.status}: ${why}`);
+            return errAsync(res.status === 401 ? { ...refused, code: "key_refused" } : refused);
+          }
+          const media = v.safeParse(Media, body);
+          if (media.success && toItem(KNOWN, media.output)) return okAsync(body);
+          const fields = typeof body === "object" && body !== null ? Object.keys(body).join(", ") : typeof body;
+          return errAsync(fail("mdblist", `the answer has no title or type in it, only: ${fields}`));
+        }),
+    );
   return {
     name: "mdblist",
     kinds: ["movie", "series"],
     search: () => okAsync([]),
     get: (id) =>
-      get(id)
-        .map(toItem)
+      getJson("mdblist", url(id), Media)
+        .map((m) => toItem(id, m))
         .orElse((f) => (statusOf(f) === 404 ? okAsync(undefined) : errAsync(f))),
     episodes: () => okAsync([]),
-    test: () => toCheck("mdblist", get("tt0111161"), () => "key ok"),
+    test: () => toCheck("mdblist", check(), () => "key ok"),
   };
 };

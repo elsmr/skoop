@@ -71,12 +71,12 @@ root unless `.env` sets `PUID` and `PGID`, and that user must be able to write b
 **Image variants.** The default image carries VAAPI drivers for both Intel and AMD. Set
 `IMAGE_VARIANT` in `.env` for a smaller one:
 
-| `IMAGE_VARIANT` | Tag | GPU decoding | Platforms |
-| --- | --- | --- | --- |
-| (unset) | `latest`, `<version>` | Intel, AMD, NVIDIA | amd64, arm64 |
-| `intel` | `latest-intel` | Intel, NVIDIA | amd64 |
-| `amd` | `latest-amd` | AMD, NVIDIA | amd64 |
-| `slim` | `latest-slim` | NVIDIA | amd64, arm64 |
+| `IMAGE_VARIANT` | Tag                   | GPU decoding       | Platforms    |
+| --------------- | --------------------- | ------------------ | ------------ |
+| (unset)         | `latest`, `<version>` | Intel, AMD, NVIDIA | amd64, arm64 |
+| `intel`         | `latest-intel`        | Intel, NVIDIA      | amd64        |
+| `amd`           | `latest-amd`          | AMD, NVIDIA        | amd64        |
+| `slim`          | `latest-slim`         | NVIDIA             | amd64, arm64 |
 
 NVIDIA works with every variant: its libraries come from the host through the container toolkit.
 Without a working GPU, Skoop decodes in software and `skoop doctor` says what is missing.
@@ -105,7 +105,7 @@ curl -fsSL https://raw.githubusercontent.com/elsmr/skoop/main/packaging/install.
 This installs the newest server release's tarball into `~/.local/bin`. Server releases
 (`server-v<version>`) carry tarballs for `linux`/`darwin` × `x64`/`arm64`, an experimental
 `skoop-windows-x64.zip`, a Homebrew formula and a multi-arch image on ghcr.io
-(`packaging/release.sh`). While the repository is private, so are its releases.
+(`packaging/release.sh`).
 
 ### Is it really Skoop?
 
@@ -151,7 +151,8 @@ Skoop ships no indexers, and doesn't need Jackett or Prowlarr to reach one. Past
 Settings › Indexers, one per line:
 
 - **JSON / RSS site**: the address of a search on the site's API or feed, such as
-  `https://json.example/search?q=test`. Skoop swaps the search word, or put `{query}` where it goes.
+  `https://json.example/search?q=test`. Skoop swaps the search word. If it
+  can't tell which word that is, paste a search for `1080p`.
 - **Torznab**: the Torznab or Newznab URL with its API key, `https://torznab.example/api?apikey=…`,
   from the site or from Jackett or Prowlarr.
 
@@ -168,10 +169,10 @@ The same can be written in `config.toml`. A JSON site that answers
 [indexers.custom.example-json]
 url = "https://json.example/search?q={query}&cat={cat}"
 format = "json"
-cat = { movie = "movies", series = "tv" }   # the site's own category ids
+cat = { movie = "movies", series = "tv" } # the site's own category ids
 items = "results"
 title = "name"
-hash = "info_hash"                          # or magnet, or link for a .torrent URL
+hash = "info_hash" # or magnet, or link for a .torrent URL
 size = "size"
 seeders = "seeders"
 ```
@@ -183,7 +184,7 @@ elements that differ:
 [indexers.custom.example-rss]
 url = "https://rss.example/search?q={query}"
 format = "rss"
-seeders = "seeders"                         # <seeders>12</seeders>
+seeders = "seeders" # <seeders>12</seeders>
 ```
 
 Every key is in the
@@ -226,8 +227,9 @@ free. When a kind lists several folders, a title is read from all of them, and a
 where there is room, preferring the drive that already holds the title, then one it can hardlink
 to. While a drive is unplugged, downloads for its titles wait instead of fetching them again.
 
-Indexers that return bare info hashes instead of magnets need announce URLs under Settings ›
-Trackers; without them those downloads find peers through DHT alone.
+Indexers that return bare info hashes instead of magnets get the announce URLs under Settings ›
+Trackers, which starts with a few public ones; with that list emptied those downloads find peers
+through DHT alone.
 
 ### Follows
 
@@ -248,7 +250,7 @@ MP4s the browser can decode play as they are. Anything else (MKVs, E-AC-3, DTS) 
 the daemon remuxes on the fly, copying the video and converting audio to AAC only when the
 browser can't decode it. The stream is cut into segments on the file's keyframes, which is why
 every file gets a keyframe index (`[enrich.keyframes]`). If the index is missing, the player builds
-it on first play, and the title shows as *indexing* until then.
+it on first play, and the title shows as _indexing_ until then.
 
 **Play now** (in Add, on the title page and beside each release in the picker) starts a download
 and opens the player at once. A title still downloading also offers Play, in the browser and on
@@ -257,7 +259,7 @@ ten seconds for subtitles; the timeline grows with the download, and a seek stop
 arrived. This works for Matroska and MP4 files, whose own index (Cues, or the MP4's moov) is read
 first wherever in the file it sits; other containers play once imported. While the download is
 slower than the video, the daemon asks the trackers and the DHT for more peers, at most every five
-minutes. A download's details list its peers and have *Find more peers* and *Add peer* for doing
+minutes. A download's details list its peers and have _Find more peers_ and _Add peer_ for doing
 it by hand.
 
 Play now always downloads through Skoop's own engine, even when qBittorrent or Transmission is set
@@ -269,9 +271,9 @@ in config.toml decides it either way and locks the switch. `[clients.builtin] tr
 announce URLs to every public torrent the engine downloads, never to a private one.
 
 The player reports progress per user, and the title page resumes and offers the next episode.
-`[enrich.skips]` gives the player a *Skip intro* button and a *Next episode* countdown in the
+`[enrich.skips]` gives the player a _Skip intro_ button and a _Next episode_ countdown in the
 credits, but only where the daemon is sure of them. A crowd-sourced guess gets the button without
-the countdown. Outside the credits, *Next episode* sits beside Play whenever there is one. Press `?`
+the countdown. Outside the credits, _Next episode_ sits beside Play whenever there is one. Press `?`
 in the web player for every key.
 
 **TV app** (`packages/tv`): shelves, title pages, search that also finds titles to add, a native
@@ -282,7 +284,7 @@ look, are panels over the film. The daemon announces itself as
 `_skoop._tcp` over mDNS, with the first `daemon.origins` entry as the address when a proxy fronts
 it. Sign-in is RFC 8628 device authorization: the device gets a session as you, with your role.
 Only approve a code you can see on your own screen, because a code someone else sends you signs
-*their* device in as you. **Settings → Devices** lists your TVs and signs one out.
+_their_ device in as you. **Settings → Devices** lists your TVs and signs one out.
 
 **Chromecast**: the daemon is the sender. It finds Cast devices over mDNS and hands the TV the same
 HLS or MP4 URL the page would play, so the Cast button works from any browser and no Google script
@@ -298,11 +300,11 @@ The daemon is its own OAuth 2.1 / OpenID Connect server. A fresh install has no 
 `skoop claim` creates the **owner** from the terminal, or the first visitor enters the setup code
 from the startup log or `skoop status` at `/claim`.
 
-| Role | Can |
-| --- | --- |
-| viewer | browse and play |
+| Role    | Can                                               |
+| ------- | ------------------------------------------------- |
+| viewer  | browse and play                                   |
 | manager | also add and remove downloads, follows and titles |
-| owner | also manage users and settings |
+| owner   | also manage users and settings                    |
 
 Each role is a bundle of scopes (`library:read`, `downloads:write`, `users:write`, …). Every route
 names the scope it needs, and a token never carries more than its user's role allows. The web app
@@ -360,11 +362,11 @@ Passwords keep working beside it. With SCIM the provider can also make and turn 
 
 ```toml
 [daemon]
-origins = ["https://skoop.example.com"]   # every address people open Skoop on
+origins = ["https://skoop.example.com"] # every address people open Skoop on
 
 [auth.oidc]
-name = "Pocket ID"                        # the button says "Sign in with Pocket ID"
-issuer = "https://id.example.com"         # exactly as the provider writes it, final slash included
+name = "Pocket ID" # the button says "Sign in with Pocket ID"
+issuer = "https://id.example.com" # exactly as the provider writes it, final slash included
 client_id = "…"
 client_secret = "…"
 # scopes = ["openid", "profile"]          # the default
@@ -409,7 +411,7 @@ sign in on. If it asks for a back-channel logout address, see "Signing out at th
 and as what:
 
 ```toml
-owner_groups = ["skoop-admins"]           # full control of Skoop: users, settings, everything
+owner_groups = ["skoop-admins"] # full control of Skoop: users, settings, everything
 manager_groups = ["skoop-managers"]
 viewer_groups = ["family"]
 # groups_claim = "groups"                 # what the provider calls its list of groups
@@ -465,8 +467,8 @@ next to `[auth.oidc]`, which it needs:
 
 ```toml
 [auth.scim]
-token = "…"                               # make one with: openssl rand -hex 32
-token_expires = "2027-12-31"              # the last day it works, in UTC; after it, make a new one
+token = "…" # make one with: openssl rand -hex 32
+token_expires = "2027-12-31" # the last day it works, in UTC; after it, make a new one
 # owner_groups = ["Skoop admins"]         # later, once everyone is sent: see "Roles" and the order below
 # manager_groups = ["Skoop managers"]
 # viewer_groups = ["Family"]
@@ -527,16 +529,16 @@ the provider it says `sign-out from the provider refused`, and for SCIM `scim re
 
 Keycloak 26.8.4 and Pocket ID 3.5.0 were tried with Skoop, on `localhost`:
 
-| | Keycloak | Pocket ID |
-| --- | --- | --- |
-| `issuer` | the realm's URL, on the address you open Keycloak on: use one everywhere | the app's URL; a separate internal URL must be https too |
-| Who gets in | everyone in the realm | nobody at first: under Access on the client, choose all users or some groups |
-| To send groups | Clients → your client → Client scopes → `<client>-dedicated` → Configure a new mapper → Group Membership, with Token Claim Name `groups` | `scopes = ["openid", "profile", "groups"]` |
-| `scopes` | leave as it is: with `groups` in it, every sign-in fails | as above |
-| A group is written as | `/admin`, its full path | its name, not its friendly name |
-| Logout address | turn "Front channel logout" off, and the field for it appears. Leave "Backchannel logout session required" on, or every sign-out there also signs out that person's TVs | under Advanced on the client |
-| Signing out everywhere | browsers only, never TVs and apps | browsers, TVs and apps |
-| Someone disabled or deleted | **stays signed in**: turn them off in Skoop too, or remove them | signed out of everything |
+|                             | Keycloak                                                                                                                                                                | Pocket ID                                                                    |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `issuer`                    | the realm's URL, on the address you open Keycloak on: use one everywhere                                                                                                | the app's URL; a separate internal URL must be https too                     |
+| Who gets in                 | everyone in the realm                                                                                                                                                   | nobody at first: under Access on the client, choose all users or some groups |
+| To send groups              | Clients → your client → Client scopes → `<client>-dedicated` → Configure a new mapper → Group Membership, with Token Claim Name `groups`                                | `scopes = ["openid", "profile", "groups"]`                                   |
+| `scopes`                    | leave as it is: with `groups` in it, every sign-in fails                                                                                                                | as above                                                                     |
+| A group is written as       | `/admin`, its full path                                                                                                                                                 | its name, not its friendly name                                              |
+| Logout address              | turn "Front channel logout" off, and the field for it appears. Leave "Backchannel logout session required" on, or every sign-out there also signs out that person's TVs | under Advanced on the client                                                 |
+| Signing out everywhere      | browsers only, never TVs and apps                                                                                                                                       | browsers, TVs and apps                                                       |
+| Someone disabled or deleted | **stays signed in**: turn them off in Skoop too, or remove them                                                                                                         | signed out of everything                                                     |
 
 - **Keycloak:** leave ID token encryption off. Leave "Full group path" on in the mapper: with it off, a
   subgroup anywhere with the same last name counts too. Someone only in `/family/kids` is not in `/family`, so
@@ -583,26 +585,26 @@ Every command has `--help`, and `skoop help --json` dumps the full tree with opt
 In Docker, prefix commands with `docker exec -it skoop`. Any command takes an IMDb id in place of a
 title (`skoop library ls` lists them).
 
-| Command | What it does |
-| --- | --- |
-| `download <title>` | fetch a title once, best release first. `--season`, `--episode`, `--quality`, `--pick`, `--dry-run` |
-| `download ls` / `show <id>` / `rm <id>…` | list downloads, show one in full, abandon some |
-| `follow <title>` | keep wanting a series or movie as it airs or comes out. `--from`, `--all`, `--season` |
-| `follow ls` / `rm` / `pause` / `resume` / `check` | manage follows; `check` searches now |
-| `status` | daemon health, downloads in flight, recent results. `-w` redraws live |
-| `library ls [query]` | what is on disk, with IMDb ids and follows |
-| `library organize` | rename and move an existing library into Skoop's layout. `--dry-run` first |
-| `library enrich [target]` | subtitles, seek previews and keyframe indexes now. `--only`, `--force` |
-| `library import` | users and watch state from Jellyfin, once |
-| `quality [profile]` | list profiles or show one |
-| `quality pin` / `unpin <title>` | pin a title to a profile |
-| `init` | interactive setup, ending with `doctor` |
-| `claim [name]` | create the owner account, or show the setup code; `claim <owner>` sets a new password for an owner |
-| `doctor` | check config, disks and every integration, live |
-| `daemon` | run the background service |
-| `daemon install` / `uninstall` / `logs` | the daemon as a user service |
-| `daemon once` | one reconcile pass, then exit |
-| `daemon hooks` / `unhook` | torrent client hooks for instant imports |
+| Command                                           | What it does                                                                                        |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `download <title>`                                | fetch a title once, best release first. `--season`, `--episode`, `--quality`, `--pick`, `--dry-run` |
+| `download ls` / `show <id>` / `rm <id>…`          | list downloads, show one in full, abandon some                                                      |
+| `follow <title>`                                  | keep wanting a series or movie as it airs or comes out. `--from`, `--all`, `--season`               |
+| `follow ls` / `rm` / `pause` / `resume` / `check` | manage follows; `check` searches now                                                                |
+| `status`                                          | daemon health, downloads in flight, recent results. `-w` redraws live                               |
+| `library ls [query]`                              | what is on disk, with IMDb ids and follows                                                          |
+| `library organize`                                | rename and move an existing library into Skoop's layout. `--dry-run` first                          |
+| `library enrich [target]`                         | subtitles, seek previews and keyframe indexes now. `--only`, `--force`                              |
+| `library import`                                  | users and watch state from Jellyfin, once                                                           |
+| `quality [profile]`                               | list profiles or show one                                                                           |
+| `quality pin` / `unpin <title>`                   | pin a title to a profile                                                                            |
+| `init`                                            | interactive setup, ending with `doctor`                                                             |
+| `claim [name]`                                    | create the owner account, or show the setup code; `claim <owner>` sets a new password for an owner  |
+| `doctor`                                          | check config, disks and every integration, live                                                     |
+| `daemon`                                          | run the background service                                                                          |
+| `daemon install` / `uninstall` / `logs`           | the daemon as a user service                                                                        |
+| `daemon once`                                     | one reconcile pass, then exit                                                                       |
+| `daemon hooks` / `unhook`                         | torrent client hooks for instant imports                                                            |
 
 Global options: `--json`, `--verbose` (`-v`), `--config <file>`.
 
@@ -623,7 +625,7 @@ and trackers are editable under Settings in the web app too, and every other key
 defaults `init` writes do not count as set, so to pin one of those use a variable.
 
 `init` writes a fully commented file starting with a `#:schema` line, which gives Taplo-based
-editors (VS Code *Even Better TOML*, Zed, Helix, Neovim) completion and hover docs from
+editors (VS Code _Even Better TOML_, Zed, Helix, Neovim) completion and hover docs from
 `schema/config.json`.
 
 Only `[library]` and one indexer are required: Cinemeta and TVmaze answer metadata without keys, and
@@ -647,15 +649,16 @@ preset = "jellyfin"        # or plex; or your own:
 # filters: clean upper lower title kebab pad2
 
 [quality]
-profile = "uhd"                 # builtin: uhd | hd | compact — `skoop quality <name>` shows one
-# any profile key here tweaks it globally; [quality.movie] / [quality.episode] per kind:
+profile = "uhd"                 # built in: uhd | uhd-sdr | uhd-compact | hd | compact | 720p
+                                # `skoop quality <name>` shows one; the web app edits them too
+# any profile key here counts over every profile; [quality.movie] / [quality.episode] per kind:
 # resolutions = ["2160p", "1080p", "720p"]   ordered, best first; missing = rejected
 # hdr         = ["hdr", "dv+hdr", "sdr", "dv"]
 # codecs      = ["x265", "x264", "av1"]
 # audio       = ["en"]                       untagged = original language; foreign-only tags penalised
 # bitrate     = { "2160p" = { min = 6, max = 60 }, "1080p" = { min = 2, max = 25 } }   Mbps
 
-[quality.profiles.living-room]  # your own, layered on `base`
+[quality.profiles.living-room]  # your own, layered on `base`; one named "hd" takes the place of the built-in hd
 base = "uhd"
 audio = ["en", "nl"]
 
@@ -682,7 +685,7 @@ order = ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]   # keyless ones work 
 # hash = "infohash"                    # at least one of hash | magnet | link (a .torrent URL)
 # size = "size_bytes"                  # bytes or "1.5 GiB"; rss default <size> / enclosure length
 # seeders = "seeders"
-# trackers = ["udp://…/announce"]      # added to magnets built from a bare hash; DHT only when omitted
+# trackers = ["udp://…/announce"]      # added to magnets built from a bare hash; the web app's list when omitted
 # [indexers.torznab.jackett]           # any Torznab/Newznab endpoint: Jackett, Prowlarr, private trackers
 # url = "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab"
 # api_key = "…"
@@ -719,7 +722,7 @@ order = ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]   # keyless ones work 
 languages = ["en"]                     # default; each user's own languages (web app) are fetched too; sidecar files and embedded tracks (ffprobe) count as present
 # sdh = false                          # also fetch hearing-impaired (SDH) subtitles; each user can pick their own in the web app
 [enrich.subtitles.subdl]  api_key = "…"          # free key at subdl.com
-# [enrich.subtitles.opensubtitles]  api_key = "…"  user = "…"  pass = "…"   # ~20 downloads/day free
+# [enrich.subtitles.opensubtitles]  api_key = "…"   # 5 downloads/day free
 
 [enrich.trickplay]                     # seek-preview sheets for the web player; one keyframe-only ffmpeg pass per file
 enabled = true                         # off by default; ~1 MB and a minute or two of one core per 4K feature
@@ -797,35 +800,35 @@ The UI runs with HMR in front of it. Sign in as `dev` / `dev-password` (owner) o
 `guest-password` (viewer). The banner prints the URLs, the log and a CLI line wired to the stack.
 Nothing reaches the internet, and Ctrl-C deletes everything.
 
-| Command | What it does |
-| --- | --- |
-| `bun run dev:stack --otel` | the same, exporting traces, metrics and logs to a local ClickStack (HyperDX on :8080) |
-| `bun run dev:stack --lan` | the daemon on every interface, for a TV on the network |
-| `bun run dev:docker` | the stack on the image's Debian + ffmpeg |
-| `bun run dev <command>` | the CLI alone, state in `packages/cli/.dev` |
-| `bun run dev:web` | the UI alone with HMR, proxied to `SKOOP_DAEMON` (default :5700) |
-| `bun run check` | oxlint, oxfmt, tsc for every package, unit tests |
-| `bun run e2e` | builds the binary, then drives it (CLI, daemon, web app in Chromium) against the fakes |
-| `bun run bench` | parsers and ffmpeg passes on synthetic fixtures |
-| `bun run schema` | regenerates `schema/config.json`, `schema/wire.json` and the TV app's `Wire.kt` |
-| `cd packages/tv && ./gradlew ktfmtCheck lintDebug` | the TV app's checks |
-| `cd packages/tv && ./gradlew :app:checkPlayer` | the TV player's skip, progress bar and download arithmetic |
+| Command                                            | What it does                                                                           |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `bun run dev:stack --otel`                         | the same, exporting traces, metrics and logs to a local ClickStack (HyperDX on :8080)  |
+| `bun run dev:stack --lan`                          | the daemon on every interface, for a TV on the network                                 |
+| `bun run dev:docker`                               | the stack on the image's Debian + ffmpeg                                               |
+| `bun run dev <command>`                            | the CLI alone, state in `packages/cli/.dev`                                            |
+| `bun run dev:web`                                  | the UI alone with HMR, proxied to `SKOOP_DAEMON` (default :5700)                       |
+| `bun run check`                                    | oxlint, oxfmt, tsc for every package, unit tests                                       |
+| `bun run e2e`                                      | builds the binary, then drives it (CLI, daemon, web app in Chromium) against the fakes |
+| `bun run bench`                                    | parsers and ffmpeg passes on synthetic fixtures                                        |
+| `bun run schema`                                   | regenerates `schema/config.json`, `schema/wire.json` and the TV app's `Wire.kt`        |
+| `cd packages/tv && ./gradlew ktfmtCheck lintDebug` | the TV app's checks                                                                    |
+| `cd packages/tv && ./gradlew :app:checkPlayer`     | the TV player's skip, progress bar and download arithmetic                             |
 
 Each worktree gets its own ports (web 5173, daemon 5701, +10 per worktree), so several stacks run
 side by side.
 
-| Package | |
-| --- | --- |
-| `std` | results, `parseJson`, backoff: what everything builds on |
-| `contract` | every shape that crosses a boundary (HTTP API, SSE, Cast, provider ports), as valibot schemas |
-| `core` | the library: release parsing and matching, planning, adapters, SQLite, the pipeline |
-| `api` | everything the daemon serves over HTTP |
-| `cli` | the binary, and the only thing that talks to a terminal |
-| `web` | the React web app, embedded in the binary |
-| `rqbit` | the builtin torrent engine, a native addon over rqbit |
-| `cast`, `receiver` | the Cast sender in the daemon, and the receiver page on the TV |
-| `subtitles` | subtitle parsing and rendering shared by the web app and the receiver |
-| `tv` | the Android TV app (Kotlin, Compose) |
+| Package            |                                                                                               |
+| ------------------ | --------------------------------------------------------------------------------------------- |
+| `std`              | results, `parseJson`, backoff: what everything builds on                                      |
+| `contract`         | every shape that crosses a boundary (HTTP API, SSE, Cast, provider ports), as valibot schemas |
+| `core`             | the library: release parsing and matching, planning, adapters, SQLite, the pipeline           |
+| `api`              | everything the daemon serves over HTTP                                                        |
+| `cli`              | the binary, and the only thing that talks to a terminal                                       |
+| `web`              | the React web app, embedded in the binary                                                     |
+| `rqbit`            | the builtin torrent engine, a native addon over rqbit                                         |
+| `cast`, `receiver` | the Cast sender in the daemon, and the receiver page on the TV                                |
+| `subtitles`        | subtitle parsing and rendering shared by the web app and the receiver                         |
+| `tv`               | the Android TV app (Kotlin, Compose)                                                          |
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the architecture and its layer rules, testing, logs and
 traces, the commit format, and releases. [AGENTS.md](AGENTS.md) is the short version for coding
@@ -843,8 +846,8 @@ agents.
    `run.sh` defaults `JAVA_HOME` and `ANDROID_HOME` to Homebrew's paths; set both elsewhere.
 
 2. **Connect the box over Wi-Fi**, once per box. On the TV: Settings → System → About → press
-   *Android TV OS build* seven times, then Developer options → Wireless debugging: on → *Pair
-   device with pairing code*. With that dialog open:
+   _Android TV OS build_ seven times, then Developer options → Wireless debugging: on → _Pair
+   device with pairing code_. With that dialog open:
 
    ```sh
    adb=$ANDROID_HOME/platform-tools/adb

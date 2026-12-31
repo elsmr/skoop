@@ -7,12 +7,12 @@ import { ActivatePage } from "@/auth/Activate";
 import { OrganizePage } from "@/settings/Organize";
 import { Settings, settingsPath } from "@/settings/Settings";
 import { WelcomePage } from "@/settings/Welcome";
-import { asSeed, seedOf } from "@/title/seed";
+import { asSeed, seedOf, titleUnder } from "@/title/seed";
 import { type Landing, TitlePage } from "@/title/TitlePage";
 import type { Title } from "@/library/model";
 import type { PlayerOver } from "@/player/PlayerLayer";
 import { DUR, EASE, cn } from "@skoop/ui";
-import { ACTIVATE, ORGANIZE, PLAY_ROUTE, playPath, TITLE_ROUTE, titlePath, WELCOME_ROUTE } from "@/routes";
+import { ACTIVATE, ACTIVITY, ORGANIZE, PLAY_ROUTE, playPath, TITLE_ROUTE, titlePath, WELCOME_ROUTE } from "@/routes";
 
 // Reduced motion keeps only short crossfades.
 const REDUCED = { duration: DUR.base };
@@ -67,14 +67,17 @@ const Page = ({ children, covered, title }: { children: ReactNode; covered?: boo
   );
 };
 
-// Which page is over the library. The title stays under the player when the
-// player was opened from it.
+// Which page is over the library. The title stays under the player or the
+// downloads tray when that was opened from it.
 export const useOverlay = (playerOver: PlayerOver) => {
   const [path] = useLocation();
   const [, titleRoute] = useRoute(TITLE_ROUTE);
   const [, playRoute] = useRoute(PLAY_ROUTE);
   const [onSettings, settingsRoute] = useRoute("/settings/:tab?");
-  const routeId = titleRoute?.imdbId ?? (playerOver === "title" ? playRoute?.imdbId : undefined);
+  const routeId =
+    titleRoute?.imdbId ??
+    (path === ACTIVITY ? titleUnder(window.history.state) : undefined) ??
+    (playerOver === "title" ? playRoute?.imdbId : undefined);
   const titleId = routeId !== undefined && isImdbId(routeId) ? routeId : undefined;
   const settings = onSettings ? (settingsRoute?.tab ?? "general") : undefined;
   const activate = path === ACTIVATE;

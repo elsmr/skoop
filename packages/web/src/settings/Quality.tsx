@@ -1,4 +1,4 @@
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   toast,
@@ -17,94 +17,158 @@ import {
   Input,
   List,
   ListRow,
-  Segmented,
   Select,
   Skeleton,
 } from "@skoop/ui";
+import { SOURCE } from "@/shared/format";
 import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
 import type { ProfileLayer, QualityOverlay, QualityView } from "@skoop/contract";
 import { quality, settings } from "@/api/settings";
 import { useLive } from "@/api/status";
 import { LanguageInput } from "./LanguageTags";
-import { Advanced, lockedBy, Setting, SettingsForm, SettingsPage, texts, useStore } from "./Setting";
+import { Advanced, lockedBy, NumberInput, SettingsPage, useStore } from "./Setting";
 
-// Same vocabularies as [quality.profiles.*] in config.toml; the order here is the
-// order offered, the order picked is the preference.
-const RANKED = [
-  { key: "resolutions", label: msg.resolutions, all: ["2160p", "1440p", "1080p", "720p", "480p"] },
-  { key: "hdr", label: () => "HDR", all: ["dv+hdr", "hdr", "sdr", "dv"] },
-  { key: "codecs", label: msg.codecs, all: ["x265", "x264", "av1"] },
-  { key: "sources", label: msg.sources, all: ["remux", "bluray", "web", "hdtv", "dvd"] },
-] as const;
-type RankedKey = (typeof RANKED)[number]["key"];
-const ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+type Option<T extends string> = { value: T; label: string };
+type Rules = Required<Omit<ProfileLayer, "label" | "base" | "mb_per_min">>;
+
+// The order here is the order offered; the order picked is the preference.
+const RESOLUTIONS: Option<Rules["resolutions"][number]>[] = [
+  { value: "2160p", label: "4K" },
+  { value: "1440p", label: "1440p" },
+  { value: "1080p", label: "1080p" },
+  { value: "720p", label: "720p" },
+  { value: "480p", label: "480p" },
+];
+const HDRS: Option<Rules["hdr"][number]>[] = [
+  { value: "hdr", label: "HDR" },
+  { value: "dv+hdr", label: "Dolby Vision + HDR" },
+  { value: "dv", label: "Dolby Vision" },
+  { value: "sdr", label: "SDR" },
+];
+const CODECS: Option<Rules["codecs"][number]>[] = [
+  { value: "x265", label: "x265" },
+  { value: "x264", label: "x264" },
+  { value: "av1", label: "AV1" },
+];
+const SOURCES: Option<Rules["sources"][number]>[] = (["remux", "bluray", "web", "hdtv", "dvd"] as const).map(
+  (value) => ({ value, label: SOURCE[value] }),
+);
+const labelOf = <T extends string>(options: Option<T>[], value: T) =>
+  options.find((o) => o.value === value)?.label ?? value;
+
+const EMPTY: Rules = {
+  resolutions: [],
+  hdr: [],
+  codecs: [],
+  sources: [],
+  audio: [],
+  reject: [],
+  min_seeders: 0,
+  bitrate: {},
+};
+// What stands for "no limit": a profile's own window always has both ends, or its base fills one in.
+const NO_CEILING = 1000;
 
 const overlayOf = (v: QualityView): QualityOverlay => ({
   ...(v.default.source === "web" ? { profile: v.default.name } : {}),
   profiles: Object.fromEntries(v.profiles.filter((p) => p.source === "web").map((p) => [p.id, p.layer ?? {}])),
 });
 
-const summary = (l: ProfileLayer) =>
-  [
-    l.base && msg.on_base({ base: l.base }),
-    ...RANKED.map(({ key }) => l[key]?.join(" › ")),
-    l.min_seeders && msg.min_seeders_plus({ n: l.min_seeders }),
-  ]
+const favourite = <T extends string>(options: Option<T>[], [first, ...rest]: T[] = []) =>
+  first && (rest.length ? msg.rank_first : msg.rank_only)({ name: labelOf(options, first) });
+const summary = (r: ProfileLayer) =>
+  [r.resolutions?.map((x) => labelOf(RESOLUTIONS, x)).join(" › "), favourite(HDRS, r.hdr), favourite(CODECS, r.codecs)]
     .filter(Boolean)
-    .join(" · ") || msg.as_its_base();
+    .join(" · ");
+
+// "Living room" is living-room, and living-room-2 where that is taken.
+const idFor = (name: string, taken: string[]) => {
+  const slug =
+    name
+      .normalize("NFKD")
+      .toLowerCase()
+      .replace(/\p{M}/gu, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, 28)
+      .replace(/^-|-$/g, "") || "profile";
+  const free = (n: number): string => {
+    const id = n === 1 ? slug : `${slug}-${n}`;
+    return taken.includes(id) ? free(n + 1) : id;
+  };
+  return free(1);
+};
 
 // Click to append at the end of the preference order, click again to drop.
-// Unset (no chip picked) means "as the base profile".
-const Ranked = ({
+const Ranks = <T extends string>({
   label,
-  all,
+  hint,
+  options,
   value,
   onChange,
 }: {
   label: string;
-  all: readonly string[];
-  value: string[] | undefined;
-  onChange: (next: string[] | undefined) => void;
+  hint?: string;
+  options: Option<T>[];
+  value: T[];
+  onChange: (next: T[]) => void;
 }) => (
-  <Field label={label} hint={value ? msg.ranked_hint() : msg.as_the_base_profile()}>
-    <Ranks label={label} all={all} value={value} onChange={onChange} />
+  <Field label={label} hint={hint}>
+    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+      {options.map((o) => {
+        const rank = value.indexOf(o.value);
+        return (
+          <Chip
+            key={o.value}
+            pressed={rank >= 0}
+            onClick={() => onChange(rank >= 0 ? value.filter((x) => x !== o.value) : [...value, o.value])}
+          >
+            {rank >= 0 && <span className="text-background/60 tabular-nums">{rank + 1}</span>}
+            {o.label}
+          </Chip>
+        );
+      })}
+    </div>
   </Field>
 );
 
-const Ranks = ({
+type Draft = Omit<Rules, "min_seeders" | "reject" | "bitrate"> & {
+  // As typed: words between commas, and "" where there is no limit.
+  reject: string;
+  min_seeders: number | "";
+  bitrate: Partial<Record<Rules["resolutions"][number], { min: number | ""; max: number | "" }>>;
+};
+const NO_WINDOW = { min: "", max: "" } as const;
+
+const draftOf = (rules: ProfileLayer | undefined): Draft => {
+  const r = { ...EMPTY, ...rules };
+  return {
+    ...r,
+    reject: r.reject.join(", "),
+    min_seeders: r.min_seeders || "",
+    bitrate: Object.fromEntries(
+      Object.entries(r.bitrate).map(([k, w]) => [
+        k,
+        { min: w?.min || "", max: w?.max === undefined || w.max >= NO_CEILING ? "" : w.max },
+      ]),
+    ),
+  };
+};
+const windowOf = (d: Draft, r: Rules["resolutions"][number]) => {
+  const w = d.bitrate[r] ?? NO_WINDOW;
+  return { min: w.min || 0, max: w.max === "" ? NO_CEILING : w.max };
+};
+const layerOf = (d: Draft, label: string): ProfileLayer => ({
   label,
-  all,
-  value,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  all: readonly string[];
-  value: string[] | undefined;
-  disabled?: boolean;
-  onChange: (next: string[] | undefined) => void;
-}) => (
-  <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
-    {all.map((x) => {
-      const rank = value?.indexOf(x) ?? -1;
-      return (
-        <Chip
-          key={x}
-          pressed={rank >= 0}
-          disabled={disabled}
-          onClick={() => {
-            const next = rank >= 0 ? (value ?? []).filter((v) => v !== x) : [...(value ?? []), x];
-            onChange(next.length ? next : undefined);
-          }}
-        >
-          {rank >= 0 && <span className="tabular-nums text-background/60">{rank + 1}</span>}
-          {x}
-        </Chip>
-      );
-    })}
-  </div>
-);
+  resolutions: d.resolutions,
+  hdr: d.hdr,
+  codecs: d.codecs,
+  sources: d.sources,
+  audio: d.audio,
+  reject: d.reject.split(",").flatMap((w) => w.trim() || []),
+  min_seeders: d.min_seeders || 0,
+  bitrate: Object.fromEntries(d.resolutions.map((r) => [r, windowOf(d, r)])),
+});
 
 const Editor = ({
   view,
@@ -117,20 +181,32 @@ const Editor = ({
   onClose: () => void;
   onSaved: (v: QualityView) => void;
 }) => {
-  const existing = id ? view.profiles.find((p) => p.id === id)?.layer : undefined;
-  const [name, setName] = useState(id ?? "");
-  const [layer, setLayer] = useState<ProfileLayer>(existing ?? { base: view.default.name });
+  const existing = view.profiles.find((p) => p.id === id);
+  const [name, setName] = useState(existing?.label ?? "");
+  const [from, setFrom] = useState(view.default.name);
+  const [draft, setDraft] = useState(() => draftOf(view.profiles.find((p) => p.id === (id ?? from))?.rules));
   const [busy, run] = useTask();
-  const set = (patch: Partial<ProfileLayer>) => setLayer((l) => ({ ...l, ...patch }));
-  const setRanked = (key: RankedKey, next: string[] | undefined) => setLayer((l) => ({ ...l, [key]: next }));
-  const taken = !id && view.profiles.some((p) => p.id === name);
-  const bad = !ID.test(name) ? msg.profile_bad_id() : taken ? msg.name_exists({ name }) : undefined;
+  const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  const label = name.trim();
+  const upsideDown = draft.resolutions.find((r) => {
+    const { min, max } = windowOf(draft, r);
+    return min >= max;
+  });
+  const bad = view.profiles.some((p) => p.id !== id && p.label === label)
+    ? msg.name_exists({ name: label })
+    : !draft.resolutions.length || !draft.hdr.length || !draft.codecs.length
+      ? msg.profile_pick_one()
+      : upsideDown && msg.profile_bitrate_wrong({ resolution: labelOf(RESOLUTIONS, upsideDown) });
   const save = () => {
     const base = overlayOf(view);
-    // Unset fields are undefined and drop out on the wire; an emptied label would not.
-    const trimmed = layer.label ? layer : { ...layer, label: undefined };
+    const key =
+      id ??
+      idFor(
+        label,
+        view.profiles.map((p) => p.id),
+      );
     return run(
-      () => quality.set({ ...base, profiles: { ...base.profiles, [name]: trimmed } }),
+      () => quality.set({ ...base, profiles: { ...base.profiles, [key]: layerOf(draft, label) } }),
       (v) => {
         onSaved(v);
         onClose();
@@ -141,72 +217,113 @@ const Editor = ({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent closeLabel={msg.close()} className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{id ? msg.edit_name({ name: id }) : msg.new_profile()}</DialogTitle>
+          <DialogTitle>{existing ? msg.edit_name({ name: existing.label }) : msg.new_profile()}</DialogTitle>
           <DialogDescription>{msg.profile_editor_hint()}</DialogDescription>
         </DialogHeader>
         <form
-          className="space-y-3"
+          className="space-y-4"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!bad) void save();
+            if (label && !bad) void save();
           }}
         >
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={msg.id()} htmlFor="q-id">
-              <Input
-                id="q-id"
-                value={name}
-                readOnly={!!id}
-                autoFocus={!id}
-                placeholder="living-room"
-                className="font-mono text-meta"
-                onChange={(e) => setName(e.target.value.toLowerCase())}
-              />
-            </Field>
-            <Field label={msg.label()} htmlFor="q-label">
-              <Input
-                id="q-label"
-                value={layer.label ?? ""}
-                placeholder={name || msg.shown_when_picking()}
-                onChange={(e) => set({ label: e.target.value })}
-              />
-            </Field>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={msg.base()} htmlFor="q-base">
-              <Select id="q-base" value={layer.base ?? "uhd"} onChange={(e) => set({ base: e.target.value })}>
-                {view.profiles
-                  .filter((p) => p.id !== name)
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
+          <Field label={msg.name()} htmlFor="q-name">
+            <Input id="q-name" value={name} autoFocus={!id} maxLength={60} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          {!id && (
+            <Field label={msg.profile_start_from()} htmlFor="q-from">
+              <Select
+                id="q-from"
+                value={from}
+                onChange={(e) => {
+                  setFrom(e.target.value);
+                  setDraft(draftOf(view.profiles.find((p) => p.id === e.target.value)?.rules));
+                }}
+              >
+                {view.profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
               </Select>
             </Field>
-            <Field label={msg.min_seeders()} htmlFor="q-seeders">
+          )}
+          <Ranks
+            label={msg.resolutions()}
+            options={RESOLUTIONS}
+            value={draft.resolutions}
+            onChange={(resolutions) => set({ resolutions })}
+          />
+          <Ranks label="HDR" options={HDRS} value={draft.hdr} onChange={(hdr) => set({ hdr })} />
+          <Ranks label={msg.codecs()} options={CODECS} value={draft.codecs} onChange={(codecs) => set({ codecs })} />
+          <Advanced>
+            <Ranks
+              label={msg.sources()}
+              hint={msg.sources_hint()}
+              options={SOURCES}
+              value={draft.sources}
+              onChange={(sources) => set({ sources })}
+            />
+            <Field label={msg.audio_wanted()} hint={msg.audio_wanted_hint()} htmlFor="q-audio">
+              <LanguageInput id="q-audio" value={draft.audio} onChange={(audio) => set({ audio })} />
+            </Field>
+            <Field label={msg.reject_words()} hint={msg.reject_words_hint()} htmlFor="q-reject">
               <Input
-                id="q-seeders"
-                type="number"
-                min={0}
-                value={layer.min_seeders ?? ""}
-                placeholder={msg.as_base()}
-                onChange={(e) => set({ min_seeders: e.target.value === "" ? undefined : Number(e.target.value) })}
+                id="q-reject"
+                value={draft.reject}
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => set({ reject: e.target.value })}
               />
             </Field>
-          </div>
-          {RANKED.map((r) => (
-            <Ranked
-              key={r.key}
-              label={r.label()}
-              all={r.all}
-              value={layer[r.key]}
-              onChange={(n) => setRanked(r.key, n)}
-            />
-          ))}
+            <Field label={msg.min_seeders()} htmlFor="q-seeders" inline>
+              <NumberInput
+                id="q-seeders"
+                value={draft.min_seeders}
+                placeholder="0"
+                onValue={(min_seeders) => set({ min_seeders })}
+              />
+            </Field>
+            {draft.resolutions.length > 0 && (
+              <fieldset>
+                <legend className="text-body">{msg.bitrate_range()}</legend>
+                <p className="mb-2 text-2xs text-muted-foreground">{msg.bitrate_range_hint()}</p>
+                <div className="space-y-2">
+                  {draft.resolutions.map((r) => {
+                    const resolution = labelOf(RESOLUTIONS, r);
+                    const w = draft.bitrate[r] ?? NO_WINDOW;
+                    const end = (patch: Partial<typeof w>) =>
+                      set({ bitrate: { ...draft.bitrate, [r]: { ...w, ...patch } } });
+                    return (
+                      <div key={r} className="flex items-center gap-2 text-meta text-muted-foreground">
+                        <span className="flex-1">{resolution}</span>
+                        <NumberInput
+                          aria-label={msg.bitrate_from({ resolution })}
+                          step="any"
+                          value={w.min}
+                          placeholder={msg.no_limit()}
+                          onValue={(min) => end({ min })}
+                        />
+                        –
+                        <NumberInput
+                          aria-label={msg.bitrate_to({ resolution })}
+                          step="any"
+                          value={w.max}
+                          placeholder={msg.no_limit()}
+                          onValue={(max) => end({ max })}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
+          </Advanced>
           <DialogFooter className="items-center sm:justify-between">
-            <span className="text-2xs text-muted-foreground">{name && bad}</span>
-            <Button type="submit" size="sm" disabled={!!bad} loading={busy}>
+            <span role="status" className="text-2xs text-destructive">
+              {bad}
+            </span>
+            <Button type="submit" size="sm" disabled={!label || !!bad} loading={busy}>
               {msg.save()}
             </Button>
           </DialogFooter>
@@ -216,14 +333,17 @@ const Editor = ({
   );
 };
 
-// Web profiles sit next to the builtins and any from config.toml; only the
-// web ones are editable here, and the default only while config.toml leaves it unset.
+// The built-in profiles, any from config.toml, and those made here. Editing a
+// built-in one saves a profile of the same id, which takes its place; taking
+// that away brings the built-in one back. The default is set here only while
+// config.toml leaves it unset.
 const Profiles = ({ children }: { children: (view: QualityView) => ReactNode }) => {
   const [view, setView] = useFetched(() => quality.get());
   const [editor, setEditor] = useState<{ id?: string }>();
   const [busy, run] = useTask();
   if (!view) return <Skeleton className="h-40" />;
   const locked = view.default.source === "config";
+  const nameOf = (id: string) => view.profiles.find((p) => p.id === id)?.label ?? id;
   const put = (overlay: QualityOverlay, done: string) =>
     run(
       () => quality.set(overlay),
@@ -232,11 +352,12 @@ const Profiles = ({ children }: { children: (view: QualityView) => ReactNode }) 
         toast.success(done);
       },
     );
-  const setDefault = (name: string) => put({ ...overlayOf(view), profile: name }, msg.new_downloads_use({ name }));
-  const remove = (id: string) => {
+  const setDefault = (id: string) =>
+    put({ ...overlayOf(view), profile: id }, msg.new_downloads_use({ name: nameOf(id) }));
+  const remove = (id: string, done: string) => {
     const o = overlayOf(view);
     const { [id]: _, ...profiles } = o.profiles;
-    return put({ ...o, profiles }, msg.removed({ name: id }));
+    return put({ ...o, profiles }, done);
   };
   return (
     <div className="space-y-4">
@@ -263,132 +384,63 @@ const Profiles = ({ children }: { children: (view: QualityView) => ReactNode }) 
           {msg.add()}
         </Button>
       </div>
+      {view.over.length > 0 && (
+        <p className="text-meta text-muted-foreground">{msg.quality_over({ keys: view.over.join(", ") })}</p>
+      )}
       <List>
-        {view.profiles.map((p) => (
-          <ListRow
-            key={p.id}
-            title={
-              <>
-                {p.label} <span className="font-mono text-meta text-muted-foreground">{p.id}</span>
-              </>
-            }
-            sub={p.source === "builtin" ? msg.built_in() : p.layer ? summary(p.layer) : undefined}
-          >
-            {p.source === "web" ? (
-              <>
-                <IconButton size="sm" label={msg.edit_name({ name: p.id })} onClick={() => setEditor({ id: p.id })}>
-                  <Pencil className="size-4" />
-                </IconButton>
-                <ConfirmDialog
-                  icon={<Trash2 />}
-                  title={msg.remove_profile_q({ name: p.id })}
-                  cancel={msg.cancel()}
-                  confirm={msg.remove()}
-                  onConfirm={() => void remove(p.id)}
-                >
-                  <IconButton
-                    size="sm"
-                    className="text-muted-foreground hover:text-destructive"
-                    label={msg.remove_name({ name: p.id })}
-                    disabled={busy || p.id === view.default.name}
-                  >
-                    <Trash2 className="size-4" />
-                  </IconButton>
-                </ConfirmDialog>
-              </>
-            ) : (
-              p.source === "config" && (
+        {view.profiles.map((p) => {
+          const name = p.label;
+          const changed = p.builtin && p.source === "web";
+          return (
+            <ListRow
+              key={p.id}
+              title={
+                <>
+                  {name}
+                  {p.builtin && (
+                    <span className="text-meta text-muted-foreground">
+                      {" "}
+                      {p.source === "builtin" ? msg.built_in() : msg.built_in_changed()}
+                    </span>
+                  )}
+                </>
+              }
+              sub={p.rules && summary(p.rules)}
+            >
+              {p.source === "config" ? (
                 <Locked tip={msg.setting_locked_file()} label={msg.setting_locked_file()} size="sm" />
-              )
-            )}
-          </ListRow>
-        ))}
+              ) : (
+                <>
+                  {p.source === "web" && (
+                    <ConfirmDialog
+                      icon={changed ? <RotateCcw /> : <Trash2 />}
+                      title={changed ? msg.reset_profile_q({ name }) : msg.remove_profile_q({ name })}
+                      cancel={msg.cancel()}
+                      confirm={changed ? msg.reset() : msg.remove()}
+                      onConfirm={() => void remove(p.id, changed ? msg.profile_reset({ name }) : msg.removed({ name }))}
+                    >
+                      <IconButton
+                        size="sm"
+                        className="text-muted-foreground hover:text-destructive"
+                        label={changed ? msg.reset_name({ name }) : msg.remove_name({ name })}
+                        disabled={busy || (!changed && p.id === view.default.name)}
+                      >
+                        {changed ? <RotateCcw className="size-4" /> : <Trash2 className="size-4" />}
+                      </IconButton>
+                    </ConfirmDialog>
+                  )}
+                  <IconButton size="sm" label={msg.edit_name({ name })} onClick={() => setEditor({ id: p.id })}>
+                    <Pencil className="size-4" />
+                  </IconButton>
+                </>
+              )}
+            </ListRow>
+          );
+        })}
       </List>
       {editor && <Editor view={view} id={editor.id} onClose={() => setEditor(undefined)} onSaved={setView} />}
       {children(view)}
     </div>
-  );
-};
-
-const SCOPES = [
-  { value: "quality", label: msg.tweaks_all },
-  { value: "quality.movie", label: msg.movies },
-  { value: "quality.episode", label: msg.title_episodes },
-] as const;
-
-// [quality], [quality.movie] and [quality.episode]: over every profile. Their
-// `label` and `base` are not here, since those mean something in a profile only.
-const Tweaks = () => {
-  const [scope, setScope] = useState<(typeof SCOPES)[number]["value"]>("quality");
-  return (
-    <SettingsForm>
-      <Advanced>
-        <p className="text-meta text-muted-foreground">{msg.tweaks_intro()}</p>
-        <Segmented
-          label={msg.tweaks_for()}
-          value={scope}
-          options={SCOPES.map(({ value, label }) => ({ value, label: label() }))}
-          onChange={setScope}
-        />
-        {RANKED.map((r) => (
-          <Setting key={r.key} k={`${scope}.${r.key}`} label={r.label()} as="own">
-            {({ value, set, locked }) => (
-              <>
-                <Ranks
-                  label={r.label()}
-                  all={r.all}
-                  value={texts(value).length ? texts(value) : undefined}
-                  disabled={locked}
-                  onChange={(next) => set(next ?? "")}
-                />
-                <p className="mt-1 text-2xs text-muted-foreground">
-                  {texts(value).length ? msg.ranked_hint() : msg.tweaks_unset()}
-                </p>
-              </>
-            )}
-          </Setting>
-        ))}
-        <Setting k={`${scope}.audio`} label={msg.audio_wanted()} hint={msg.audio_wanted_hint()} as="own">
-          {({ id, value, set, locked }) => (
-            <LanguageInput
-              id={id}
-              value={texts(value)}
-              onChange={(next) => set(next.length ? next : "")}
-              disabled={locked}
-            />
-          )}
-        </Setting>
-        <Setting
-          k={`${scope}.reject`}
-          label={msg.reject_words()}
-          hint={msg.reject_words_hint()}
-          as="lines"
-          placeholder={msg.as_the_profile()}
-        />
-        <Setting k={`${scope}.min_seeders`} label={msg.min_seeders()} as="number" placeholder={msg.as_the_profile()} />
-        <fieldset>
-          <legend className="mb-1.5 text-body">{msg.bitrate_range()}</legend>
-          <div className="space-y-2">
-            {RANKED[0].all.map((resolution) => (
-              <div key={resolution} className="grid gap-2 sm:grid-cols-2">
-                <Setting
-                  k={`${scope}.bitrate.${resolution}.min`}
-                  label={msg.bitrate_from({ resolution })}
-                  as="number"
-                  step="any"
-                />
-                <Setting
-                  k={`${scope}.bitrate.${resolution}.max`}
-                  label={msg.bitrate_to({ resolution })}
-                  as="number"
-                  step="any"
-                />
-              </div>
-            ))}
-          </div>
-        </fieldset>
-      </Advanced>
-    </SettingsForm>
   );
 };
 
@@ -477,7 +529,6 @@ export const QualityTab = () => (
   <Profiles>
     {({ profiles, default: { name } }) => (
       <SettingsPage>
-        <Tweaks />
         <Pins profiles={profiles} fallback={name} />
       </SettingsPage>
     )}

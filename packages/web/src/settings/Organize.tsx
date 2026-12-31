@@ -44,7 +44,7 @@ type Plan = {
   already: number;
 };
 
-const grouped = (ps: OrganizeProposal[]): Plan => {
+export const grouped = (ps: OrganizeProposal[]): Plan => {
   const ready = ps.filter((p) => p.verified && p.moves.length > 0);
   const choose = ps.filter((p) => !p.verified && p.candidates.length > 0);
   const rest = ps.filter((p) => p.note !== ALREADY && !ready.includes(p) && !choose.includes(p));

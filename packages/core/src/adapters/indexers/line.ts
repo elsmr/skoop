@@ -60,16 +60,44 @@ const SEARCH = ["q", "query", "search", "keyword", "keywords", "term", "searchte
 const SWITCH =
   /^([01]|true|false|yes|no|on|off|asc|desc|seed(er)?s|leech(er)?s|size|date|added|time|latest|name|title)$/i;
 
+// Where other programs' search addresses have the word.
+const SLOT = /\{(query|q|search|searchterms?|keywords?|terms?)\}|%s/i;
+
+// In a path: `/keywords:dune:format:json/` and `/search/dune/`.
+const PAIR = /([/:](?:keywords?|query|q|search|searchterm|term):)([^/:]+)/i;
+const SEGMENT =
+  /(\/(?:search|query|keywords?|find|q)\/(?:(?:all|api|json|rss|xml|torrents?|movies?|tv|series)\/)*)([^/]+)/i;
+const NOT_A_WORD = /^(all|api|json|rss|xml|torrents?|movies?|tv|series|advanced|index(\.\w+)?|\w+\.php)$/i;
+// Searched for because a page said to, so it is the search word wherever it stands.
+const PROBED = new RegExp(`((?<!quality|resolution|res|format)[/=:])(${PROBE})(?=[/:&]|$)`, "i");
+
+const slottedIn = (text: string, places: RegExp[]): { url: string; word: string } | undefined => {
+  const [found] = places.flatMap((place) => {
+    const [, before = "", raw = ""] = place.exec(text) ?? [];
+    const word = new URLSearchParams(`k=${raw}`).get("k")?.trim();
+    return word && !SWITCH.test(word) && !NOT_A_WORD.test(word)
+      ? [{ url: text.replace(place, () => `${before}{query}`), word }]
+      : [];
+  });
+  return found;
+};
+
 // The URL with {query} where its search word is, and that word: it had results for whoever copied it.
 const slotted = (url: string): { url: string; word: string } | undefined => {
-  if (url.includes("{query}")) return { url, word: PROBE };
+  if (SLOT.test(url)) return { url: url.replace(SLOT, "{query}"), word: PROBE };
   const [base = "", ...rest] = url.split("?");
   const pairs = rest.join("?").split("&");
   const keys = pairs.map((p) => p.replace(/=.*$/, "").toLowerCase());
   const key = SEARCH.find(
     (k) => keys.includes(k) && (k === "q" || k === "query" || !SWITCH.test(param(url, k)?.trim() ?? "")),
   );
-  if (key === undefined) return undefined;
+  if (key === undefined) {
+    const { origin } = new URL(url);
+    const path = slottedIn(base.slice(origin.length), [PAIR, SEGMENT]);
+    return path
+      ? { ...path, url: [base.slice(0, origin.length) + path.url, ...rest].join("?") }
+      : slottedIn(url, [PROBED]);
+  }
   const at = keys.indexOf(key);
   const word = param(url, key)?.trim();
   return {
@@ -101,7 +129,10 @@ const FUNCTIONS = /^(search|caps|tvsearch|movie|music|audio|book)$/i;
 
 export const parseLine = (line: string): R<Line> => {
   const [address = "", ...after] = line.trim().split("#");
-  const url = address.trim().replace(/%7B(query|cat)%7D/gi, (_, slot: string) => `{${slot.toLowerCase()}}`);
+  const url = address
+    .trim()
+    .replace(/%7B(\w+)%7D/gi, "{$1}")
+    .replace(/\{cat\}/i, "{cat}");
   if (!/^https?:\/\//i.test(url) || !URL.canParse(url))
     return err(invalid("a line starts with http:// or https://", "indexer_bad_url"));
   // As copied from the page or the API, which leave the keys out.
@@ -142,7 +173,9 @@ export const parseLine = (line: string): R<Line> => {
   if (!slot)
     return torznab || prowlarr
       ? err(invalid("a Torznab address needs its API key: …/api?apikey=…", "indexer_needs_key"))
-      : err(invalid("no search word in this address: put {query} where it goes", "indexer_no_query"));
+      : err(
+          invalid(`no search in this address: search the site for ${PROBE} and copy that address`, "indexer_no_query"),
+        );
   return ok({ ...about, state: "found", ...slot, options });
 };
 

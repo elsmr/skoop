@@ -8,6 +8,7 @@ import {
   builtinEngine,
   cliSecret,
   type Db,
+  defaultTrackers,
   type Engine,
   eventsSince,
   formatSetupCode,
@@ -27,6 +28,8 @@ import {
   serverId,
   signingKey,
   subtitleProviders,
+  underTest,
+  withTrackers,
 } from "@skoop/core";
 import { version as VERSION } from "../package.json";
 import { version as WEB_VERSION } from "@skoop/web/package.json";
@@ -168,21 +171,24 @@ export const daemon: Command = {
 // Runs before every pass, not just at startup: an add that failed (metadata
 // timeout, .torrent URL down) is tried again rather than the download written off.
 // An imported download whose data was moved away has nothing left to seed.
-const restore = (ctx: Ctx, eng: Engine): RA<string[]> =>
-  listDownloads(ctx.db, ["downloading", "imported"]).asyncAndThen((downloads) =>
+const restore = (ctx: Ctx, eng: Engine): RA<string[]> => {
+  // Fake torrents are not announced to real trackers.
+  const trackers = underTest() ? [] : defaultTrackers(ctx.config, ctx.db).unwrapOr([]);
+  return listDownloads(ctx.db, ["downloading", "imported"]).asyncAndThen((downloads) =>
     settle(
       downloads
         .filter((j) => j.client === "builtin" && (j.state === "downloading" || ctx.config.handoff.strategy !== "move"))
         .map((j) =>
           // The engine's id for a torrent is its info hash, which the release may not have had.
-          eng.restore(
-            { ...j.release, infoHash: j.release.infoHash || j.clientId },
-            { seedRatio: ctx.config.handoff.seed_ratio, dir: j.downloadDir ?? undefined },
-          ),
+          eng.restore(withTrackers({ ...j.release, infoHash: j.release.infoHash || j.clientId }, trackers), {
+            seedRatio: ctx.config.handoff.seed_ratio,
+            dir: j.downloadDir ?? undefined,
+          }),
         ),
       log.failure,
     ),
   );
+};
 
 const start = (
   ctx: Ctx,

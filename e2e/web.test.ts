@@ -136,8 +136,8 @@ test("desktop: Home has no folder warning after the media step, and one for a mi
   // Home is already there, under the media step, and has asked about the defaults.
   await warning.waitFor({ state: "attached", timeout: 10_000 });
   await leave(p, "Your media", "Continue");
-  await leave(p, "Indexers", "Continue");
-  await leave(p, "Title info", "Skip");
+  await leave(p, "Downloads", "Continue");
+  await leave(p, "Title info", "Continue");
   await leave(p, "Subtitles", "Continue");
   await leave(p, "Setup is done", "Find something to watch");
   await p.waitForURL(`${own.url}/`);
@@ -168,7 +168,7 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await p.getByLabel("API key for torznab.fake").fill("x");
   await p.keyboard.press("Enter");
   await visible(p.getByRole("switch", { name: /enabled$/ }));
-  await leave(p, "Indexers", "Continue");
+  await leave(p, "Downloads", "Continue");
 
   // Closed halfway: Home goes on where it stopped.
   await visible(p.getByRole("heading", { name: "Title info", level: 2 }));
@@ -182,15 +182,13 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await leave(p, "Title info", "Continue");
 
   // Back to a step that was done, by keyboard, and on again.
-  await p.getByRole("link", { name: /^Indexers\s*done$/ }).press("Enter");
-  await leave(p, "Indexers", "Continue");
+  await p.getByRole("link", { name: /^Downloads\s*done$/ }).press("Enter");
+  await leave(p, "Downloads", "Continue");
   await leave(p, "Title info", "Continue");
   expect(await p.getByLabel("API key").count()).toBe(0);
   await p.getByRole("checkbox", { name: "OpenSubtitles" }).check();
   const open = p.getByRole("form", { name: "OpenSubtitles" });
   await open.getByLabel("API key").fill("a-real-key");
-  await open.getByLabel("Username").fill("me");
-  await open.getByLabel("Password").fill("a password");
   await open.getByRole("button", { name: "Test and save" }).click();
   await visible(open.getByText("OpenSubtitles accepts it."));
   // Left by the stepper, a step that has what it needs is done all the same.
@@ -220,20 +218,20 @@ test("setup: following the steps ends in a search that finds a title and a downl
   expect(arrived).toBe(true);
 }, 90_000);
 
-test("setup: every step can be skipped and says what that costs, it does not come back, and only an owner sees it", async () => {
+test("setup: every step can be passed over and says what it is for, it does not come back, and only an owner sees it", async () => {
   const own = await daemon(await bare());
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const p = await context.newPage();
   await claimIn(p, own);
   for (const [step, cost, button] of [
     ["Your media", "Downloads need both folders", "Skip"],
-    ["Indexers", "Skoop finds nothing to download", "Skip"],
-    ["Title info", "artwork is plainer", "Skip"],
+    ["Downloads", "Skoop finds nothing to download", "Skip"],
+    ["Title info", "Get artwork and info", "Continue"],
     ["Subtitles", "Skoop fetches no subtitles", "Skip"],
   ] as const) {
     await visible(p.getByText(cost));
     await leave(p, step, button);
-    await visible(p.getByRole("link", { name: new RegExp(`^${step}\\s*skipped$`) }));
+    await visible(p.getByRole("link", { name: new RegExp(`^${step}\\s*${button === "Skip" ? "skipped" : "done"}$`) }));
   }
   await visible(p.getByText("Skoop cannot download yet"));
   await leave(p, "Setup is done", "Go to Home");
@@ -292,7 +290,7 @@ test("desktop: the Videos folder itself can be picked, and what was not picked g
   const seriesBeside = join(fresh.dir, "Skoop", "Series");
   await visible(p.getByText(`Series go in a new folder: ${seriesBeside}`));
   await p.getByRole("button", { name: "Continue", exact: true }).click();
-  await visible(p.getByRole("heading", { name: "Indexers", level: 2 }));
+  await visible(p.getByRole("heading", { name: "Downloads", level: 2 }));
   await own.asUser("me", "correct horse", "settings:read");
   const { movies, series } = await own.api<Record<"movies" | "series", { paths: string[] }>>("/api/settings/library");
   expect([movies.paths, series.paths]).toEqual([[videos], [seriesBeside]]);
@@ -308,8 +306,8 @@ test("claim: the daemon's code creates the owner in the browser and signs it in"
   await page.getByLabel("Password").fill("correct horse");
   await page.getByRole("button", { name: "Create owner account" }).click();
   // Its folders are in config.toml, so setup has nothing to ask about them.
-  await leave(page, "Indexers", "Continue");
-  await leave(page, "Title info", "Skip");
+  await leave(page, "Downloads", "Continue");
+  await leave(page, "Title info", "Continue");
   await leave(page, "Subtitles", "Continue");
   await leave(page, "Setup is done", "Find something to watch");
   await page.waitForURL(`${d.url}/`);
@@ -456,7 +454,10 @@ test("⌘K finds a catalogue title; its page offers releases by profile and Down
   const added = page.waitForResponse((r) => r.url().endsWith("/api/downloads") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Add to library", exact: true }).click();
   expect((await added).ok()).toBe(true);
-  await visible(page.getByRole("button", { name: "Downloading", exact: true }));
+  // The tray opened over the title; closed, the title is there.
+  await visible(page.getByRole("dialog", { name: "Downloads" }));
+  await page.keyboard.press("Escape");
+  await visible(page.getByRole("button", { name: /^Downloading\b/ }));
 
   await page.goto(new URL("/library", d.url).href);
   await visible(page.getByRole("link", { name: /^Northern Lights\b.*\b2010, Movie, Downloading/ }));
@@ -497,7 +498,7 @@ test("settings: a key is tried when it is saved and never shown again; what conf
   const open = page.getByRole("form", { name: "OpenSubtitles" });
   expect(await open.count()).toBe(0);
   await page.getByRole("checkbox", { name: "OpenSubtitles" }).check();
-  await visible(open.getByLabel("Username"));
+  await visible(open.getByLabel("API key"));
   // config.toml has SubDL's key, but not which sites to use.
   const picked = page.getByRole("checkbox", { name: "SubDL" });
   const saved = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PATCH");
@@ -533,13 +534,22 @@ test("settings: moving asks first, a refused value says why beside its field, a 
   expect(await saved("naming.movie")).toBeUndefined();
 
   await page.goto(`${d.url}/settings/quality`);
-  await page.getByRole("button", { name: "Advanced" }).click();
-  const most = page.getByLabel("1080p: at most");
+  await page.getByRole("button", { name: "Edit 1080p", exact: true }).click();
+  const editor = page.getByRole("dialog");
+  await editor.getByRole("button", { name: "Advanced" }).click();
+  const most = editor.getByLabel("1080p: at most");
+  await most.fill("");
   await most.pressSequentially("10.05");
   expect(await most.inputValue()).toBe("10.05");
-  await page.getByRole("button", { name: "Save" }).click();
-  await until(async () => (await saved("quality.bitrate.1080p.max")) === 10.05 || undefined);
-  expect(await saved("quality.bitrate.1080p.max")).toBe(10.05);
+  await editor.getByRole("button", { name: "Save" }).click();
+  await editor.waitFor({ state: "detached" });
+  const { profiles } = await d.api<{ profiles: { id: string; rules: { bitrate: unknown } }[] }>(
+    "/api/settings/quality",
+  );
+  expect(profiles.find((x) => x.id === "hd")?.rules.bitrate).toMatchObject({ "1080p": { max: 10.05 } });
+  await page.getByRole("button", { name: "Undo changes to 1080p" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Reset" }).click();
+  await page.getByText("Built in, changed by you").waitFor({ state: "detached" });
   await page.getByLabel("Add a title").selectOption({ label: MOVIE.name });
   await page.getByRole("button", { name: "Add", exact: true }).last().click();
   await page.getByLabel(`Profile of ${MOVIE.name}`).selectOption("compact");
@@ -1120,9 +1130,10 @@ test("player mounts and streams the file; nothing trips the page's CSP", async (
   expect(cspViolations).toEqual([]);
 });
 
-test("mini player: closing the player keeps it going in the corner, unless the setting is off", async () => {
+test("mini player: closing the player stops it, unless the setting keeps it going in the corner", async () => {
   const titleUrl = `${d.url}/title/${MOVIE.imdb_id}`;
   const corner = page.getByRole("region", { name: "Mini player" });
+  await page.evaluate(() => localStorage.setItem("skoop.prefs", JSON.stringify({ miniPlayer: true })));
   await page.goto(`${titleUrl}/play/movie`);
   await page.locator("video").waitFor({ state: "attached", timeout: 10_000 });
   await page.getByRole("button", { name: "Close player" }).click();
@@ -1131,13 +1142,12 @@ test("mini player: closing the player keeps it going in the corner, unless the s
   await corner.getByRole("button", { name: "Close mini player" }).click();
   await page.locator("video").waitFor({ state: "detached", timeout: 10_000 });
 
-  await page.evaluate(() => localStorage.setItem("skoop.prefs", JSON.stringify({ miniPlayer: false })));
+  await page.evaluate(() => localStorage.removeItem("skoop.prefs"));
   await page.goto(`${titleUrl}/play/movie`);
   await page.locator("video").waitFor({ state: "attached", timeout: 10_000 });
   await page.getByRole("button", { name: "Close player" }).click();
   await page.waitForURL(titleUrl);
   await page.locator("video").waitFor({ state: "detached", timeout: 10_000 });
-  await page.evaluate(() => localStorage.removeItem("skoop.prefs"));
 });
 
 test("desktop: mpv plays the file, closing the player stops it, and Settings offers neither corner nor pop-out", async () => {

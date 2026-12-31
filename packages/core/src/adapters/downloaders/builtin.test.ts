@@ -238,6 +238,15 @@ else {
     expect(await eng.remove(pack.infoHash, true)).toBeOk();
   }, 30_000);
 
+  test("swarm: a magnet still waiting for its metadata names its trackers and no peers", async () => {
+    const hash = "ab".repeat(20);
+    const url = "http://127.0.0.1:9/announce";
+    const magnet = `magnet:?xt=urn:btih:${hash}&tr=${encodeURIComponent(url)}`;
+    void eng.add({ indexer: "test", title: "waiting", magnet }, { seedRatio: 0 });
+    expect(await eng.swarm(hash)).toBeOk({ peers: [], trackers: [{ url }] });
+    expect(await eng.remove(hash, true)).toBeOk();
+  });
+
   test("dir: a pack lands in its own folder under the dir it was given, made on add, which the torrent reports", async () => {
     const files = [
       { path: "a.bin", data: new Uint8Array(PIECE).fill(1) },

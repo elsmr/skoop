@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
-import { custom, type CustomIndexer } from "./custom";
+import { custom, type CustomIndexer, fill } from "./custom";
 import "../../test";
 
 const HASH = "0123456789abcdef0123456789abcdef01234567";
@@ -53,6 +53,18 @@ test("json: paths, bare hash becomes a magnet, cat and query substituted", async
       seeders: 12,
     },
   ]);
+});
+
+test.each([
+  ["https://s.example/keywords:{query}:category:{cat}:format:json/", "https://s.example/keywords:dune:format:json/"],
+  ["https://s.example/category:{cat}:keywords:{query}/", "https://s.example/keywords:dune/"],
+  ["https://s.example/category:{cat}/{query}/", "https://s.example/dune/"],
+  ["https://s.example/search/{query}/{cat}/?page=1", "https://s.example/search/dune/?page=1"],
+  ["http://s.example:8080/{query}-{cat}", "http://s.example:8080/dune-"],
+  ["https://s.example/s?c={cat}&q={query}", "https://s.example/s?q=dune"],
+  ["https://s.example/{query}?c={cat}", "https://s.example/dune"],
+])("without a category its whole part is left out: %s", (url, asked) => {
+  expect(fill({ url }, "dune", "movie")).toBe(asked);
 });
 
 test("json: top-level array with a magnet field", async () => {

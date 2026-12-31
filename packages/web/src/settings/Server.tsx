@@ -8,7 +8,7 @@ import { shell, type ShellServer, shellServer } from "@/player/native";
 const BUILTIN = "this-computer";
 type Known = { name: string; url: string };
 // `builtin`: whether it is on; undefined in a shell from before the list.
-type Servers = { builtin?: boolean; servers: Known[]; current?: string };
+export type Servers = { builtin?: boolean; servers: Known[]; current?: string };
 
 const known = (v: unknown): Known[] =>
   typeof v === "object" &&
@@ -34,10 +34,14 @@ const onlyThis = (s: ShellServer | undefined): Servers =>
     ? { servers: [], current: s && BUILTIN }
     : { servers: [{ name: new URL(s.url).hostname, url: s.url }], current: s.url };
 
-const servers = () =>
+export const servers = () =>
   shell("connections")
     .map(listed)
     .orElse(() => shellServer().map(onlyThis));
+
+// Whether there is a server to go to besides the one showing.
+export const hasOthers = (list: Servers) =>
+  list.servers.some((s) => s.url !== list.current) || (list.builtin === true && list.current !== BUILTIN);
 
 // The servers this app has been connected to, which the shell keeps, so that
 // each server's page shows the same ones.

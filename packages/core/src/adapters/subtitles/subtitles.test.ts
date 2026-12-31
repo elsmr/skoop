@@ -1,6 +1,8 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { deflateRawSync } from "node:zlib";
 import type { SubtitleQuery } from "@skoop/contract";
+import * as v from "valibot";
+import { ProvidersSchema, subtitleProviders } from ".";
 import { opensubtitles, searchParams as osParams, toHit as osHit } from "./opensubtitles";
 import { searchParams as subdlParams, subdl, toHit as subdlHit, unzip } from "./subdl";
 import "../../test";
@@ -71,11 +73,8 @@ const script = (responses: (() => Response)[]) => {
 };
 
 test("opensubtitles: 406 pauses downloads until the quota resets", async () => {
-  const urls = script([
-    () => Response.json({ token: "t", base_url: "api.opensubtitles.com" }),
-    () => new Response("", { status: 406 }),
-  ]);
-  const p = opensubtitles({ api_key: "k", user: "u", pass: "p" });
+  const urls = script([() => new Response("", { status: 406 })]);
+  const p = opensubtitles("k");
   const hit = {
     provider: "opensubtitles",
     id: "1",
@@ -88,7 +87,30 @@ test("opensubtitles: 406 pauses downloads until the quota resets", async () => {
   };
   expect(await p.download(hit)).toBeErr(expect.objectContaining({ message: expect.stringContaining("406") }));
   expect(await p.download(hit)).toBeErr(expect.objectContaining({ message: expect.stringContaining("quota") }));
-  expect(urls).toEqual(["https://api.opensubtitles.com/api/v1/login", "https://api.opensubtitles.com/api/v1/download"]);
+  expect(urls).toEqual(["https://api.opensubtitles.com/api/v1/download"]);
+});
+
+test("opensubtitles: the check asks for no file, and only a refused key fails it", async () => {
+  const answers = [403, 400, 406, 503];
+  const urls = script(answers.map((status) => () => new Response("", { status })));
+  const p = opensubtitles("k");
+  expect(await p.test()).toMatchObject({ ok: false, code: "key_refused" });
+  expect(await p.test()).toMatchObject({ ok: true, detail: "key ok" });
+  expect(await p.test()).toMatchObject({ ok: true, detail: "key ok, no downloads left today" });
+  expect(await p.test()).toEqual({
+    name: "opensubtitles",
+    ok: false,
+    detail: "opensubtitles: HTTP 503 from api.opensubtitles.com",
+  });
+  expect(urls).toHaveLength(4);
+});
+
+test("opensubtitles: a config that still has a login loads, also without its key", () => {
+  const names = (saved: object) =>
+    subtitleProviders(v.parse(ProvidersSchema, { opensubtitles: saved })).map((p) => p.name);
+  expect(names({ api_key: "k" })).toEqual(["opensubtitles"]);
+  expect(names({ api_key: "k", user: "u", pass: 123 })).toEqual(["opensubtitles"]);
+  expect(names({ user: "u", pass: "p" })).toEqual([]);
 });
 
 test("subdl: params and language codes", () => {

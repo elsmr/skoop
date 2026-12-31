@@ -114,7 +114,7 @@
       "properties": {
         "profile": {
           "type": "string",
-          "description": "Default quality profile: uhd (built in, default), hd, compact, or one from [quality.profiles]."
+          "description": "Default quality profile. Built in: uhd (the default), uhd-sdr, uhd-compact, hd, compact and 720p; or one from [quality.profiles]."
         },
         "profiles": {
           "type": "object",
@@ -130,7 +130,7 @@
               },
               "base": {
                 "type": "string",
-                "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+                "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
               },
               "resolutions": {
                 "type": "array",
@@ -240,7 +240,7 @@
             "additionalProperties": false
           },
           "default": {},
-          "description": "Your own quality profiles, each layered on its `base`. Select with quality.profile, --quality, or [titles]."
+          "description": "Your own quality profiles, each layered on its `base`; one named like a built-in profile takes its place. Select with quality.profile, --quality, or [titles]."
         },
         "label": {
           "type": "string",
@@ -248,7 +248,7 @@
         },
         "base": {
           "type": "string",
-          "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+          "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
         },
         "resolutions": {
           "type": "array",
@@ -362,7 +362,7 @@
             },
             "base": {
               "type": "string",
-              "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+              "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
             },
             "resolutions": {
               "type": "array",
@@ -482,7 +482,7 @@
             },
             "base": {
               "type": "string",
-              "description": "Profile this one starts from: uhd (default), hd, compact, or another of yours."
+              "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
             },
             "resolutions": {
               "type": "array",
@@ -707,7 +707,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Announce URLs for custom indexers that set none of their own; DHT only when empty. When set, the web app's Settings › Trackers is read-only; leave it out to manage the list there.",
+          "description": "Announce URLs for custom indexers that set none of their own. Empty: the web app's list, which starts with a few public ones. When set, the web app's Settings › Trackers is read-only; leave it out to manage the list there.",
           "default": []
         },
         "custom": {
@@ -1003,17 +1003,13 @@
                   "type": "string"
                 },
                 "user": {
-                  "type": "string"
+                  "description": "No longer used: the API key is enough."
                 },
                 "pass": {
-                  "type": "string"
+                  "description": "No longer used: the API key is enough."
                 }
               },
-              "required": [
-                "api_key",
-                "user",
-                "pass"
-              ],
+              "required": [],
               "additionalProperties": false
             },
             "subdl": {

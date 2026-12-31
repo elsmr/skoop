@@ -33,3 +33,8 @@ export const asSeed = (s: unknown): Seed | undefined => {
       }
     : undefined;
 };
+
+// The downloads tray opened over a title keeps its page underneath: the tray's history.state names it.
+export const overTitle = (imdbId: string, seed?: Seed) => ({ ...seed, over: imdbId });
+export const titleUnder = (s: unknown) =>
+  typeof s === "object" && s !== null && "over" in s && typeof s.over === "string" ? s.over : undefined;

@@ -4,6 +4,7 @@ import { type HeroFacts, heroActions } from "./actions";
 const movie: HeroFacts = {
   kind: "movie",
   owned: false,
+  starting: false,
   active: false,
   stalled: false,
   missing: 0,
@@ -21,6 +22,7 @@ const onDisk: Partial<HeroFacts> = { owned: true, first: "builtin", ways: 1, fil
 test.each<[string, Partial<HeroFacts>, ReturnType<typeof heroActions>]>([
   ["catalogue movie", {}, { primary: "add", secondary: undefined, lead: ["choose"] }],
   ["catalogue movie that streams", { streams: true }, { primary: "play-now", secondary: "add", lead: ["choose"] }],
+  ["movie asked for", { streams: true, starting: true }, { primary: "starting", secondary: undefined, lead: [] }],
   ["downloading movie", { active: true }, { primary: "downloading", secondary: undefined, lead: ["choose"] }],
   ["stalled movie", { active: true, stalled: true }, { primary: "waiting", secondary: undefined, lead: ["choose"] }],
   ["movie on disk", onDisk, { primary: "play", secondary: "mark-watched", lead: ["file"] }],

@@ -106,6 +106,10 @@ export const draftFrom = (line: string, spec?: IndexerSpec): Draft => {
   const feed = url.replace(/\?.*$/, "").replace(/\/(api\/?)?$/, "");
   return { ...BLANK, kind: "torznab", url: feed, apiKey: api_key ?? "" };
 };
+// The search word the copy asks for, where the daemon wants its slot.
+const SLOT = /\{query\}|1080p/i;
+const slotted = (d: Draft): Draft =>
+  d.kind === "torznab" || d.url.includes("{query}") ? d : { ...d, url: d.url.replace(SLOT, "{query}") };
 const opt = (s: string) => (s.trim() ? s.trim() : undefined);
 const specOf = (d: Draft): IndexerSpec =>
   d.kind === "torznab"
@@ -129,7 +133,7 @@ const specOf = (d: Draft): IndexerSpec =>
 const problem = (d: Draft, keySaved: boolean, isFeed: boolean): string | undefined => {
   if (!/^https?:\/\//.test(d.url)) return msg.ix_bad_url();
   if (d.kind === "torznab") return d.apiKey.trim() || keySaved ? undefined : msg.ix_needs_api_key();
-  if (!isFeed && !d.url.includes("{query}")) return msg.ix_needs_query();
+  if (!isFeed && !SLOT.test(d.url)) return msg.ix_needs_query();
   if (!d.movie && !d.series) return msg.ix_needs_kind();
   if (!opt(d.hash) && !opt(d.magnet) && !opt(d.link) && d.format === "json") return msg.ix_needs_locator();
   return undefined;
@@ -313,10 +317,11 @@ export const IndexerEditor = ({
       : isNew && !/^[a-z0-9][a-z0-9_-]*$/i.test(d.name)
         ? msg.ix_bad_name()
         : problem(d, keySaved, isFeed);
+  const sent = () => specOf(isFeed ? d : slotted(d));
   const test = () =>
     run(
       "test",
-      () => indexers.test(d.name, unchanged ? undefined : specOf(d)),
+      () => indexers.test(d.name, unchanged ? undefined : sent()),
       (now) => {
         setCheck(now);
         if (unchanged) onChecked?.(now);
@@ -326,7 +331,7 @@ export const IndexerEditor = ({
     run(
       "save",
       // An update leaves one that is turned off so.
-      () => (isNew ? indexers.save(d.name, specOf(d)) : indexers.update(d.name, { spec: specOf(d) })),
+      () => (isNew ? indexers.save(d.name, sent()) : indexers.update(d.name, { spec: sent() })),
       (x) => {
         onSaved(x);
         onClose();
@@ -391,7 +396,7 @@ export const IndexerEditor = ({
               "url",
               msg.search_url(),
               d.url.includes(HIDDEN) ? msg.ix_url_keep({ hidden: HIDDEN }) : msg.ix_search_url_hint(),
-              "https://json.example/search?q={query}&cat={cat}",
+              "https://json.example/search?q=1080p",
             )
           )}
           <Disclosure defaultOpen={isNew}>

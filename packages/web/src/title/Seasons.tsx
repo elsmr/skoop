@@ -166,6 +166,7 @@ const Row = ({
     );
     onChanged();
   };
+  const [confirming, setConfirming] = useState(false);
   const manage = can("downloads:write");
   const options = players?.(e.key) ?? [];
   const first = options[0];
@@ -282,10 +283,14 @@ const Row = ({
                 <DropdownMenuSeparator />
               </>
             )}
-            {e.owned && onMark && (
-              <DropdownMenuItem onClick={() => onMark(e.key, !mark?.watched)}>
-                {mark?.watched ? <Undo2 className="size-4" /> : <Check className="size-4" />}
-                {mark?.watched ? msg.mark_unwatched() : msg.mark_watched()}
+            {e.owned && onMark && !mark?.watched && (
+              <DropdownMenuItem onClick={() => onMark(e.key, true)}>
+                <Check className="size-4" /> {msg.mark_watched()}
+              </DropdownMenuItem>
+            )}
+            {e.owned && onMark && (mark?.watched || (mark?.position ?? 0) > 0) && (
+              <DropdownMenuItem onClick={() => onMark(e.key, false)}>
+                <Undo2 className="size-4" /> {msg.mark_unwatched()}
               </DropdownMenuItem>
             )}
             {fetchable && (
@@ -304,7 +309,7 @@ const Row = ({
             {e.owned && manage && (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem variant="destructive" onClick={() => void remove()}>
+                <DropdownMenuItem variant="destructive" onClick={() => setConfirming(true)}>
                   <Trash2 className="size-4" /> {msg.delete_episode()}
                 </DropdownMenuItem>
               </>
@@ -312,6 +317,16 @@ const Row = ({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        icon={<Trash2 />}
+        title={msg.delete_title_q({ title: shortKey(e.key) })}
+        description={msg.delete_episode_file()}
+        cancel={msg.cancel()}
+        confirm={msg.delete()}
+        onConfirm={() => void remove()}
+      />
     </m.li>
   );
 };
@@ -473,21 +488,16 @@ export const Seasons = ({
         onOpenChange={(o) => !o && setDeleting(undefined)}
         icon={<Trash2 />}
         title={msg.delete_season_q({ n: deleting ?? 0 })}
-        description={[
+        // One sentence, of what weighs most; the toast after says the rest.
+        description={
           doomed?.episodes.some((e) => e.owned)
             ? msg.delete_season_files({ count: doomed.episodes.filter((e) => e.owned).length })
-            : "",
-          deletion?.cancelled.length
-            ? msg.delete_season_cancels({
-                count: deletion.cancelled.length,
-                list: some(deletion.cancelled, 3),
-              })
-            : "",
-          deletion?.wholeShow ? msg.delete_season_whole_show_keeps({ count: deletion.wholeShow }) : "",
-          deletion?.skips ? msg.delete_season_follow_skips() : "",
-        ]
-          .filter(Boolean)
-          .join(" ")}
+            : deletion?.cancelled.length
+              ? msg.delete_season_cancels({ count: deletion.cancelled.length, list: some(deletion.cancelled, 3) })
+              : deletion?.wholeShow
+                ? msg.delete_season_whole_show_keeps({ count: deletion.wholeShow })
+                : deletion?.skips && msg.delete_season_follow_skips()
+        }
         cancel={msg.cancel()}
         confirm={msg.delete()}
         onConfirm={() => deleting !== undefined && void removeSeason(deleting)}
