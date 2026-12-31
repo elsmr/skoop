@@ -59,7 +59,7 @@ export const hls = <F>(spawn: (file: F, o: { ss?: number; audio?: number; aac: b
   const stop = (run: Run | undefined) => {
     if (!run) return;
     run.proc.kill("SIGKILL");
-    void run.gen.return(undefined);
+    void run.gen.return(undefined).catch(() => {});
   };
   const forget = (key: string) => {
     const s = slots.get(key);

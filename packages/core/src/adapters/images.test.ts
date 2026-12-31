@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
-import { mkdtemp, readdir, rm, stat, utimes } from "node:fs/promises";
+import * as fs from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ImdbId, MediaItem } from "@skoop/contract";
@@ -115,6 +116,59 @@ test.skipIf(!ffmpeg)(
     expect(await names(d, POSTERS)).toHaveLength((await names(d, POSTERS)).length);
   },
 );
+
+test.skipIf(!ffmpeg)("store: lookups of one title at once, and a later one, share one image", async () => {
+  const d = await dir();
+  const calls = serveUpstream();
+  const s = store(d);
+  const all = await Promise.all([1, 2, 3].map(() => s.store(item(URL_, BACK))));
+  const [first] = all.map((r) => r._unsafeUnwrap());
+  expect(first?.poster).toBeDefined();
+  expect(first?.backdrop).toBeDefined();
+  for (const r of all) expect(r).toBeOk(first);
+  expect(await s.store(item(URL_, BACK))).toBeOk(first);
+  expect(calls).toHaveLength(2);
+  expect((await names(d, POSTERS)).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+});
+
+test.skipIf(!ffmpeg)("store: a file another program holds for a moment is still put in place", async () => {
+  const d = await dir();
+  serveUpstream();
+  const real = fs.rename;
+  const held = new Set<unknown>();
+  spyOn(fs, "rename").mockImplementation((from, to) => {
+    if (held.has(to)) return real(from, to);
+    held.add(to);
+    return Promise.reject(Object.assign(new Error("EBUSY: resource busy or locked, rename"), { code: "EBUSY" }));
+  });
+  const it = (await store(d).store(item(URL_)))._unsafeUnwrap();
+  expect(held.size).toBeGreaterThan(0);
+  expect(it.poster).toBeDefined();
+  expect(await names(d, POSTERS)).toContain(`${it.poster}.jpg`);
+});
+
+test.skipIf(!ffmpeg)("a temp file that cannot be deleted costs the image, not the process", async () => {
+  const d = await dir();
+  serveUpstream();
+  const name = (await store(await dir()).store(item(URL_)))._unsafeUnwrap().poster ?? "";
+  // ffmpeg cannot write over a folder, and rm refuses it.
+  await mkdir(join(d, POSTERS, `${name}.jpg.tmp`), { recursive: true });
+  const script = `
+    import { images } from ${JSON.stringify(join(import.meta.dir, "images.ts"))};
+    globalThis.fetch = () => Promise.resolve(new Response(Bun.file(process.argv[2]), { headers: { "content-type": "image/jpeg" } }));
+    const r = await images(process.argv[1], { cache_mb: 1 }).store({ imdbId: "tt1", poster: ${JSON.stringify(URL_)} });
+    await Bun.sleep(200);
+    console.log(r.isOk() && r.value.poster === undefined);`;
+  const jpg = join(d, "source.jpg");
+  await Bun.write(jpg, PORTRAIT);
+  const proc = Bun.spawn([process.execPath, "-e", script, d, jpg], { stdout: "pipe", stderr: "pipe" });
+  const [out, errors, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  expect({ out: out.trim(), errors, code }).toEqual({ out: "true", errors: "", code: 0 });
+});
 
 test.skipIf(!ffmpeg)(
   "store: a titled thumb lands in the thumbs store beside the backdrop's cut, at the card size",
