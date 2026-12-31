@@ -350,6 +350,8 @@ jobs:
   image:
     needs: [version, addon]
     strategy:
+      # One variant that fails does not take back those already pushed.
+      fail-fast: false
       matrix:
         # README "Image variants" says which exist; intel and amd are amd64 only.
         include:
@@ -385,7 +387,8 @@ jobs:
           password: ${{ github.token }}
       - id: build
         uses: docker/build-push-action@v6
-        with:
+        continue-on-error: true
+        with: &image
           context: .
           platforms: linux/${{ matrix.arch }}
           build-args: GPU=${{ matrix.gpu }}
@@ -396,9 +399,14 @@ jobs:
             type=gha,scope=image-${{ matrix.gpu }}-${{ matrix.arch }}
             type=gha,scope=image-full-${{ matrix.arch }}
           cache-to: type=gha,scope=image-${{ matrix.gpu }}-${{ matrix.arch }},mode=max
+      # ghcr.io refuses a push now and then (403) that it takes a moment later; the layers are cached by now.
+      - id: again
+        if: steps.build.outcome == 'failure'
+        uses: docker/build-push-action@v6
+        with: *image
       - run: mkdir -p "$RUNNER_TEMP/digests" && touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.build.outputs.digest || steps.again.outputs.digest }}
       - uses: actions/upload-artifact@v4
         with:
           name: digest-${{ matrix.gpu }}-${{ matrix.arch }}
