@@ -35,7 +35,7 @@ browser, on Android TV or over Chromecast. One binary replaces the torrent clien
 
 ## Requirements
 
-- Linux or macOS on the same network as your TVs. Windows is experimental, see [Status](#status).
+- Linux on the same network as your TVs, or the desktop app on Windows or macOS.
 - Disk space for the library and downloads, on one filesystem so imports are hardlinked.
 - At least one indexer. Skoop ships none.
 - To watch: any browser, Android TV / Google TV (Android 8+), or any Chromecast.
@@ -103,9 +103,9 @@ curl -fsSL https://raw.githubusercontent.com/elsmr/skoop/main/packaging/install.
 ```
 
 This installs the newest server release's tarball into `~/.local/bin`. Server releases
-(`server-v<version>`) carry tarballs for `linux`/`darwin` × `x64`/`arm64`, an experimental
-`skoop-windows-x64.zip`, a Homebrew formula and a multi-arch image on ghcr.io
-(`packaging/release.sh`).
+(`server-v<version>`) carry Linux tarballs for `x64` and `arm64`, an experimental
+`skoop-windows-x64.zip` and a multi-arch image on ghcr.io (`packaging/release.sh`).
+On macOS, the desktop app brings the server.
 
 ### Is it really Skoop?
 
@@ -756,9 +756,9 @@ enabled = true                         # off by default; ~1 MB and a minute or t
 
 ## Running as a service, logs and telemetry
 
-Outside Docker, `skoop daemon install` writes a user-level unit (`~/.config/systemd/user` on Linux,
-`~/Library/LaunchAgents` on macOS) pointing at this binary and starts `skoop daemon`. Nothing
-outside your home is touched and no root is needed. `daemon uninstall` reverses it. On Linux, run
+Outside Docker, `skoop daemon install` writes a user-level systemd unit (`~/.config/systemd/user`)
+pointing at this binary and starts `skoop daemon`. Nothing
+outside your home is touched and no root is needed. `daemon uninstall` reverses it. Run
 `loginctl enable-linger` once so it survives logout. `init` offers this step.
 `packaging/skoop.service` is a hardened system-level template for a dedicated `skoop` user sharing
 your media group.
@@ -871,8 +871,8 @@ v0.1. Tested end to end with Transmission + Jellyfin on Linux. qBittorrent, Plex
 Torznab adapters are written against their documented APIs and need real-world confirmation.
 
 Windows (x64) is experimental: it builds and its unit tests run in CI, but nobody has run it on a
-real Windows machine yet. Running the daemon as a service and client hooks are Linux and macOS
-only; on Windows, run `skoop daemon` yourself.
+real Windows machine yet. Running the daemon as a service is Linux only, client hooks are
+Linux and macOS only; elsewhere, run `skoop daemon` yourself.
 
 Roadmap: re-picking a release when a download stalls, notifications (webhook / Apprise), and
 quality upgrades.

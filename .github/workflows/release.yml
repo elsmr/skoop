@@ -3,7 +3,7 @@ name: release
 # releases each component they move: packaging/version.sh bumps the versions and
 # CHANGELOG.md files, that commit goes to main, and each moved component gets a
 # release of its own. The server (packages/cli) is server-v<version>: every
-# binary, SHA256SUMS, the Homebrew formula and the image, and its notes carry the
+# binary, SHA256SUMS and the image, and its notes carry the
 # web app's, as a web bump re-releases the server that embeds it. The TV app is
 # tv-v<version> with the APK, the desktop app desktop-v<version> with the Windows
 # installer and the macOS .dmg. macOS and Windows files are signed with Skoop's own
@@ -77,10 +77,9 @@ jobs:
           git push origin HEAD:main
           { echo "$moved"; echo "sha=$(git rev-parse HEAD)"; echo "publish=true"; } >> "$GITHUB_OUTPUT"
 
-  # Each target's rqbit addon, built where it runs: release.sh embeds all five.
-  # Ubuntu 22.04 links the Linux ones against glibc 2.35. A job of their own, as
-  # the image needs only these and macOS runners can be long in coming.
-  addon-linux:
+  # Each target's rqbit addon, built where it runs: release.sh embeds all three.
+  # Ubuntu 22.04 links the Linux ones against glibc 2.35.
+  addon:
     needs: version
     if: needs.version.outputs.server != ''
     strategy:
@@ -88,8 +87,9 @@ jobs:
         include:
           - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
           - { runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
+          - { runner: windows-latest, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.runner }}
-    steps: &addon-steps
+    steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.version.outputs.sha }}
@@ -109,19 +109,6 @@ jobs:
           name: rqbit-${{ matrix.target }}
           path: packages/rqbit/rqbit.*.node
           if-no-files-found: error
-
-  # The macOS ones link Apple's frameworks, whose SDK only a Mac has.
-  addon:
-    needs: version
-    if: needs.version.outputs.server != ''
-    strategy:
-      matrix:
-        include:
-          - { runner: macos-latest, target: aarch64-apple-darwin }
-          - { runner: macos-latest, target: x86_64-apple-darwin }
-          - { runner: windows-latest, target: x86_64-pc-windows-msvc }
-    runs-on: ${{ matrix.runner }}
-    steps: *addon-steps
 
   # Signed with the release key so each published APK installs over the last one.
   tv:
@@ -307,7 +294,7 @@ jobs:
             --title "Skoop desktop $V" --notes-file notes.md --latest=false {} +
 
   binaries:
-    needs: [version, addon-linux, addon]
+    needs: [version, addon]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -355,13 +342,13 @@ jobs:
           if [ -n "$WEB" ]; then printf '\n## Web app %s\n' "$WEB" >> notes.md; section packages/web/CHANGELOG.md "$WEB" >> notes.md; fi
           gh release create "server-v$V" --target "$SHA" --title "Skoop $V" --notes-file notes.md --latest \
             packages/cli/dist/release/skoop-*.tar.gz packages/cli/dist/release/skoop-windows-x64.zip \
-            packages/cli/dist/release/SHA256SUMS packages/cli/dist/release/skoop.rb
+            packages/cli/dist/release/SHA256SUMS
 
   # Each platform builds on its own runner (no QEMU) and pushes by digest;
-  # `manifest` then names the pair. The rqbit stage is the addon `addon-linux`
-  # already built, so no Rust compiles here. Layers cache per platform.
+  # `manifest` then names the pair. The rqbit stage is what the `addon` job
+  # built, so no Rust compiles here. Layers cache per platform.
   image:
-    needs: [version, addon-linux]
+    needs: [version, addon]
     strategy:
       matrix:
         # README "Image variants" says which exist; intel and amd are amd64 only.

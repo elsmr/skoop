@@ -518,7 +518,11 @@ const interactive = (ctx: Ctx): RA<number> => {
     })
     .andThen((d) => {
       step("Daemon", "recommended · imports, follows and the web app need it running");
-      return confirm("Register it as a user service (systemd/launchd) and start it now?", true).andThen((daemon) =>
+      return (
+        process.platform === "linux"
+          ? confirm("Register it as a systemd user service and start it now?", true)
+          : okAsync(false)
+      ).andThen((daemon) =>
         (daemon ? confirm("Create the owner account for the web app now?", true) : okAsync(false)).map((claim) => ({
           ...d,
           daemon,

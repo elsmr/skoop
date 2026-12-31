@@ -240,13 +240,13 @@ per commit; the message says what is true afterwards, not what was done.
 
 ## Releases
 
-`packaging/release.sh [version]` builds five binaries (`linux`/`darwin` × `x64`/`arm64`, and an
+`packaging/release.sh [version]` builds three binaries (Linux `x64` and `arm64`, and an
 experimental `windows-x64` zip) and `SHA256SUMS` into `packages/cli/dist/release`, cross-compiled
-on whatever host runs it once `packages/rqbit` holds all five targets' addons (the workflow builds
+on whatever host runs it once `packages/rqbit` holds all three targets' addons (the workflow builds
 each on its own runner).
 
 Four components have their own version, changelog and release: the server `skoop`
-(`packages/cli`: binaries, image, Homebrew formula), the web app `@skoop/web`, the desktop app
+(`packages/cli`: binaries, image), the web app `@skoop/web`, the desktop app
 `@skoop/desktop` and the TV app `@skoop/tv`. A PR that should ship adds a changeset: `bunx
 changeset`, pick each component it changes, then patch, minor or major, and write the line that
 goes in that package's `CHANGELOG.md`. The web app ships inside the server and the server inside
@@ -254,12 +254,12 @@ the desktop app, so a web changeset patch-bumps both, and a server one the deskt
 (`changeset version`, then which versions moved), commits the bumps to main as `dev: release
 server 0.1.4, web 0.1.1` and publishes a release per moved component:
 
-- `server-v<version>`: every binary, `SHA256SUMS`, `skoop.rb` and the ghcr.io image tagged with
+- `server-v<version>`: every binary, `SHA256SUMS` and the ghcr.io image tagged with
   the version and `:latest`; its notes add the web app's when it moved. The only release marked
   the repository's latest, so `install.sh` finds it.
 - `tv-v<version>`: `skoop-tv.apk`, signed with the `SKOOP_TV_KEYSTORE` secret, its versionCode
   from the TV version. Its APK also replaces the one on the rolling `tv-latest` release.
-- `desktop-v<version>`: the Windows installer and the macOS `.dmg`. The job has not run yet.
+- `desktop-v<version>`: the Windows installer and the macOS `.dmg`.
 
 macOS and Windows files are signed by `packaging/codesign.ts` with our own certificate; its
 fingerprint is in the README. It needs `SKOOP_CODESIGN_P12` (the key's path) and

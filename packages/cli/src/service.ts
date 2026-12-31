@@ -1,4 +1,3 @@
-import { realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -11,16 +10,11 @@ import { type Command, type Ctx, EXIT } from "./main";
 import { ago, c, color, local, mark } from "./style";
 import { attemptAsync, err, errAsync, fail, fromSafe, ok, okAsync, type R, type RA } from "@skoop/std/result";
 
-const LABEL = "dev.elsmr.skoop";
-
 // The compiled binary is what the service must point at; under `bun src/…`
-// there is nothing stable to register. A Homebrew install already has a unit
-// (the formula's `service` block); a second one here would fight it.
+// there is nothing stable to register.
 const binary = (): R<string> => {
   if (process.execPath.endsWith("/bun"))
     return err(fail("service", "run from the compiled binary (dist/skoop), not `bun src/main.ts`"));
-  if (realpathSync(process.execPath).includes("/Cellar/skoop/"))
-    return err(fail("service", "installed by Homebrew: use `brew services start skoop` (and `stop`, `info`)"));
   return ok(process.execPath);
 };
 
@@ -77,61 +71,22 @@ WantedBy=default.target
   };
 };
 
-const launchd = (bin: string, args: string[]): Unit => {
-  const file = join(homedir(), "Library", "LaunchAgents", `${LABEL}.plist`);
-  const logDir = join(homedir(), "Library", "Logs", "skoop");
-  const domain = `gui/${process.getuid?.() ?? 501}`;
-  const vars = dirVars();
-  const env = vars.length
-    ? `  <key>EnvironmentVariables</key>\n  <dict>${vars.map(([k, value]) => `<key>${k}</key><string>${value}</string>`).join("")}</dict>\n`
-    : "";
-  return {
-    file,
-    body: `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>${LABEL}</string>
-  <key>ProgramArguments</key>
-  <array>${[bin, "daemon", ...args].map((a) => `<string>${a}</string>`).join("")}</array>
-${env}  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
-  <key>StandardOutPath</key><string>${logDir}/daemon.log</string>
-  <key>StandardErrorPath</key><string>${logDir}/daemon.log</string>
-</dict>
-</plist>
-`,
-    install: [
-      ["mkdir", "-p", logDir],
-      ["launchctl", "bootout", `${domain}/${LABEL}`],
-      ["launchctl", "bootstrap", domain, file],
-      ["launchctl", "enable", `${domain}/${LABEL}`],
-    ],
-    uninstall: [["launchctl", "bootout", `${domain}/${LABEL}`]],
-    running: ["launchctl", "print", `${domain}/${LABEL}`],
-    logs: ["tail", "-n", "100", "-f", join(logDir, "daemon.log")],
-  };
-};
-
 // `args` ride along on the daemon command line: `service install --verbose`
 // gives a debug-level service.
 const unitFor = (bin: string, args: string[] = []): R<Unit> =>
   process.platform === "linux"
     ? ok(systemd(bin, args))
-    : process.platform === "darwin"
-      ? ok(launchd(bin, args))
-      : err(fail("service", `no service manager support for ${process.platform}; run \`skoop daemon\` yourself`));
+    : err(fail("service", `no service manager support for ${process.platform}; run \`skoop daemon\` yourself`));
 
 const inContainer = () => Bun.file("/.dockerenv").exists();
 
-// Failures of `bootout` before a first install are expected; everything else
-// is reported with the command that failed.
-const runAll = (cmds: string[][], tolerate = /bootout/): RA<void> =>
+// The first failure that is not tolerated is reported with its command.
+const runAll = (cmds: string[][], tolerate?: RegExp): RA<void> =>
   cmds.reduce<RA<void>>(
     (acc, cmd) =>
       acc.andThen(() =>
         attemptAsync("service", Bun.$`${cmd}`.quiet().nothrow()).andThen((out) =>
-          out.exitCode === 0 || tolerate.test(cmd.join(" "))
+          out.exitCode === 0 || tolerate?.test(cmd.join(" "))
             ? okAsync(undefined)
             : errAsync(fail("service", `${cmd.join(" ")}: ${out.stderr.toString().trim() || `exit ${out.exitCode}`}`)),
         ),
@@ -201,10 +156,9 @@ export const installService = (ctx: Ctx, print: boolean): RA<number> =>
         .map((h) => {
           console.log(`${mark.ok} wrote ${unit.file}`);
           console.log(describeHealth(h, ctx.config.daemon.listen));
-          if (process.platform === "linux")
-            console.log(
-              c.dim(`\nto keep it running after you log out:  loginctl enable-linger ${process.env.USER ?? ""}`),
-            );
+          console.log(
+            c.dim(`\nto keep it running after you log out:  loginctl enable-linger ${process.env.USER ?? ""}`),
+          );
           console.log(c.dim(`hooks will call ${hookUrl(ctx.config)} — install them with: skoop daemon hooks`));
           return EXIT.ok;
         });
@@ -214,7 +168,7 @@ const uninstallService = (): RA<number> =>
   binary()
     .andThen(unitFor)
     .asyncAndThen((unit) =>
-      runAll(unit.uninstall, /bootout|disable/)
+      runAll(unit.uninstall, /disable/)
         .andThen(() => attemptAsync("service", rm(unit.file, { force: true })))
         .map(() => {
           console.log(`${mark.ok} removed ${unit.file}`);
@@ -268,9 +222,9 @@ const followLogs = (): RA<number> =>
 
 export const install: Command = {
   name: "install",
-  summary: "register the daemon as a user service (systemd or launchd) and start it",
+  summary: "register the daemon as a systemd user service and start it",
   description:
-    "Writes a user-level unit (~/.config/systemd/user or ~/Library/LaunchAgents) pointing at this binary and starts it. Nothing outside your home is touched and no privileges are needed. Run it again after an upgrade to restart on the new binary.",
+    "Writes a user-level unit (~/.config/systemd/user) pointing at this binary and starts it. Nothing outside your home is touched and no privileges are needed. Run it again after an upgrade to restart on the new binary.",
   options: {
     print: { type: "boolean", default: false, description: "print the unit file instead of installing it" },
   },

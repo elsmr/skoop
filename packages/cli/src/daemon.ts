@@ -154,7 +154,7 @@ export const daemon: Command = {
   bootstrap: ensureConfig,
   summary: "run the background service; install it, follow its logs, set up client hooks",
   description:
-    "Listens on daemon.listen for hook pings from the torrent client, watches every client's download directory, and reconciles all active downloads at startup and every daemon.reconcile_min minutes as a safety net for anything the events missed. Logs are logfmt when piped or under systemd/launchd, coloured on a terminal.",
+    "Listens on daemon.listen for hook pings from the torrent client, watches every client's download directory, and reconciles all active downloads at startup and every daemon.reconcile_min minutes as a safety net for anything the events missed. Logs are logfmt when piped or under systemd, coloured on a terminal.",
   subcommands: [install, uninstall, logs, onePass, hooks, unhook],
   options: {
     attached: {

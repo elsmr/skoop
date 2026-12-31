@@ -19,7 +19,7 @@ const pairs = (fields: Fields) =>
   });
 
 // One line per record. On a terminal (or FORCE_COLOR): local clock, coloured
-// level, dim keys. Piped or under systemd/launchd: logfmt with a full
+// level, dim keys. Piped or under systemd: logfmt with a full
 // timestamp, so `journalctl`, `grep download=8` and log shippers all read it
 // unchanged; `skoop daemon logs` renders those back through pretty().
 const LEVEL_COLOR: Record<Level, (s: string) => string> = {

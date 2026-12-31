@@ -5,8 +5,7 @@
 #   SKOOP_INSTALL_DIR=…      default ~/.local/bin, no privileges needed
 set -eu
 
-os=$(uname -s | tr '[:upper:]' '[:lower:]')
-case "$os" in linux | darwin) ;; *) echo "unsupported OS: $os (linux and macOS only)" >&2 && exit 1 ;; esac
+[ "$(uname -s)" = Linux ] || { echo "Linux only; for macOS and Windows there is the desktop app: https://github.com/elsmr/skoop/releases" >&2 && exit 1; }
 case "$(uname -m)" in
   x86_64 | amd64) arch=x64 ;;
   aarch64 | arm64) arch=arm64 ;;
@@ -21,7 +20,7 @@ if [ -z "${SKOOP_BASE_URL:-}" ]; then
   base="https://github.com/elsmr/skoop/releases/download/server-v$version"
 else base="$SKOOP_BASE_URL"; fi
 dir="${SKOOP_INSTALL_DIR:-$HOME/.local/bin}"
-file="skoop-$os-$arch.tar.gz"
+file="skoop-linux-$arch.tar.gz"
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -38,5 +37,5 @@ install -m 755 "$tmp/skoop" "$dir/skoop"
 echo "installed skoop $("$dir/skoop" --version) to $dir/skoop"
 
 case ":$PATH:" in *":$dir:"*) ;; *) echo "note: $dir is not on your PATH" ;; esac
-command -v ffmpeg >/dev/null || echo "note: ffmpeg not found; streaming, trickplay and embedded subtitles need it (apt install ffmpeg / brew install ffmpeg)"
+command -v ffmpeg >/dev/null || echo "note: ffmpeg not found; streaming, trickplay and embedded subtitles need it (apt install ffmpeg)"
 echo "next: skoop init"
