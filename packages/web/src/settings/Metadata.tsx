@@ -7,24 +7,23 @@ const SITES: Service[] = [
   {
     id: "tmdb",
     name: "TMDB",
-    about: msg.metadata_tmdb,
     href: "https://www.themoviedb.org/settings/api",
     keys: ["metadata.tmdb.api_key"],
   },
   {
     id: "omdb",
     name: "OMDb",
-    about: msg.metadata_omdb,
     href: "https://www.omdbapi.com/apikey.aspx",
     keys: ["metadata.omdb.api_key"],
   },
   {
     id: "mdblist",
     name: "MDBList",
-    about: msg.metadata_mdblist,
     href: "https://mdblist.com/preferences/",
     keys: ["metadata.mdblist.api_key"],
   },
+  { id: "tvmaze", name: "TVmaze", keys: [] },
+  { id: "cinemeta", name: "Cinemeta", keys: [] },
 ];
 
 export const TitleInfoSites = () => (

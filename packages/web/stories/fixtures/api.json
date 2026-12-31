@@ -1658,24 +1658,6 @@
           "pending": false
         },
         {
-          "key": "enrich.subtitles.opensubtitles.user",
-          "source": "default",
-          "locked": false,
-          "secret": false,
-          "set": false,
-          "restart": false,
-          "pending": false
-        },
-        {
-          "key": "enrich.subtitles.opensubtitles.pass",
-          "source": "default",
-          "locked": false,
-          "secret": true,
-          "set": false,
-          "restart": false,
-          "pending": false
-        },
-        {
           "key": "enrich.subtitles.subdl.api_key",
           "source": "config",
           "locked": true,

@@ -189,8 +189,6 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await p.getByRole("checkbox", { name: "OpenSubtitles" }).check();
   const open = p.getByRole("form", { name: "OpenSubtitles" });
   await open.getByLabel("API key").fill("a-real-key");
-  await open.getByLabel("Username").fill("me");
-  await open.getByLabel("Password").fill("a password");
   await open.getByRole("button", { name: "Test and save" }).click();
   await visible(open.getByText("OpenSubtitles accepts it."));
   // Left by the stepper, a step that has what it needs is done all the same.
@@ -497,7 +495,7 @@ test("settings: a key is tried when it is saved and never shown again; what conf
   const open = page.getByRole("form", { name: "OpenSubtitles" });
   expect(await open.count()).toBe(0);
   await page.getByRole("checkbox", { name: "OpenSubtitles" }).check();
-  await visible(open.getByLabel("Username"));
+  await visible(open.getByLabel("API key"));
   // config.toml has SubDL's key, but not which sites to use.
   const picked = page.getByRole("checkbox", { name: "SubDL" });
   const saved = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PATCH");

@@ -69,6 +69,8 @@ export const ELSEWHERE: Record<string, string> = {
   "quality.profiles": "PUT /api/settings/quality",
   "clients.transmission": "PUT /api/settings/clients, which tests it first",
   "clients.qbittorrent": "PUT /api/settings/clients, which tests it first",
+  "enrich.subtitles.opensubtitles.user": "gone; the schema keeps it so that an old config loads",
+  "enrich.subtitles.opensubtitles.pass": "gone; the schema keeps it so that an old config loads",
   indexers: "/api/indexers and /api/settings/trackers",
   playback: "PUT /api/settings/playback",
   "quality.mb_per_min": "gone; the schema keeps it to say so",

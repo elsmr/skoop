@@ -1003,17 +1003,13 @@
                   "type": "string"
                 },
                 "user": {
-                  "type": "string"
+                  "description": "No longer used: the API key is enough."
                 },
                 "pass": {
-                  "type": "string"
+                  "description": "No longer used: the API key is enough."
                 }
               },
-              "required": [
-                "api_key",
-                "user",
-                "pass"
-              ],
+              "required": [],
               "additionalProperties": false
             },
             "subdl": {

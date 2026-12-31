@@ -1,5 +1,5 @@
 import { Checkbox, Locked, toast } from "@skoop/ui";
-import { type ReactNode, useId, useState } from "react";
+import { useId, useState } from "react";
 import type { SettingView } from "@skoop/contract";
 import { settings } from "@/api/settings";
 import { m as msg } from "@/paraglide/messages";
@@ -9,14 +9,10 @@ export type Service = {
   // As /api/health and the list of those in use call it.
   id: string;
   name: string;
-  about: () => string;
   // Where its key comes from.
-  href: string;
-  refused?: () => string;
-  // What it cannot do without.
+  href?: string;
+  // What it cannot do without; none for one that is built in.
   keys: string[];
-  // Its fields, when they are more than one API key.
-  fields?: ReactNode;
 };
 
 // The list is in the order they are asked: one that returns goes before those it comes before by default.
@@ -83,14 +79,16 @@ export const ServicePicker = ({
                 disabled={fixed}
                 onCheckedChange={(now) => Object.keys(saving).length === 0 && void tick(s, now === true)}
                 aria-label={s.name}
-                aria-describedby={`${id}-${s.id}`}
+                aria-describedby={s.href && `${id}-${s.id}`}
                 className="min-w-0 flex-1 items-start px-4 py-3.5 [&>button]:mt-0.5"
               >
                 <span className="min-w-0">
                   <span className="block text-body font-medium">{s.name}</span>
-                  <span id={`${id}-${s.id}`} className="mt-0.5 block text-2xs text-muted-foreground">
-                    {s.about()} {on && <Away href={s.href}>{msg.get_free_key()}</Away>}
-                  </span>
+                  {s.href && (
+                    <span id={`${id}-${s.id}`} className="mt-0.5 block text-2xs text-muted-foreground">
+                      <Away href={s.href}>{msg.get_free_key()}</Away>
+                    </span>
+                  )}
                 </span>
               </Checkbox>
               {fixed && (
@@ -100,15 +98,12 @@ export const ServicePicker = ({
               )}
             </div>
             {/* A key that is not in use can still be removed. */}
-            {(on || (fixed && complete(s))) && (
+            {s.keys.length > 0 && (on || (fixed && complete(s))) && (
               <div className="px-4 pb-4 sm:pl-11">
-                <SettingsForm
-                  title={s.name}
-                  heading={false}
-                  service={{ id: s.id, name: s.name, refused: s.refused?.() }}
-                  clears={s.keys}
-                >
-                  {s.fields ?? s.keys.map((k) => <Setting key={k} k={k} label={msg.api_key()} />)}
+                <SettingsForm title={s.name} heading={false} service={{ id: s.id, name: s.name }} clears={s.keys}>
+                  {s.keys.map((k) => (
+                    <Setting key={k} k={k} label={msg.api_key()} />
+                  ))}
                 </SettingsForm>
               </div>
             )}

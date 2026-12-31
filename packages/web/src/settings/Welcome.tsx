@@ -3,8 +3,7 @@ import { Button, cn } from "@skoop/ui";
 import { Check, Minus } from "lucide-react";
 import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import type { LibraryView } from "@skoop/contract";
-import { health, indexers, roots } from "@/api/settings";
+import { health, indexers, organize, roots } from "@/api/settings";
 import { can } from "@/auth/session";
 import { m as msg } from "@/paraglide/messages";
 import { setMe, useMe } from "@/prefs";
@@ -14,6 +13,7 @@ import { browserLanguages } from "@/shared/languages";
 import { Logo, Wordmark } from "@/shared/Logo";
 import { IndexersHelp, IndexersTab } from "./Indexers";
 import { LanguageTags } from "./LanguageTags";
+import { grouped } from "./Organize";
 import { TitleInfoSites, useTitleInfoWorks } from "./Metadata";
 import {
   isStep,
@@ -42,7 +42,7 @@ const TITLE: Record<Step, () => string> = {
 const LEDE: Partial<Record<Step, () => string>> = {
   folders: msg.setup_no_folders,
   indexers: msg.setup_no_indexer,
-  info: msg.setup_no_title_info,
+  info: msg.metadata_lede,
   subtitles: msg.setup_no_subtitles,
 };
 
@@ -93,12 +93,19 @@ const Subtitles = ({ ways }: { ways: Ways }) => {
   );
 };
 
-const Ready = ({ library }: { library: LibraryView }) => {
+const Ready = () => {
   const [, navigate] = useLocation();
   // What Home lists as missing; when that cannot be told, Home is the place to look.
   const [works] = useFetched(() =>
     health(false)
       .map(({ checks }) => checks.every((c) => !c.required || c.ok !== false))
+      .orElse(() => okAsync(false)),
+  );
+  const [messy] = useFetched(() =>
+    organize
+      .plan()
+      .map(grouped)
+      .map(({ ready, choose }) => ready.length + choose.length > 0)
       .orElse(() => okAsync(false)),
   );
   if (works === undefined) return null;
@@ -112,7 +119,7 @@ const Ready = ({ library }: { library: LibraryView }) => {
         <Button size="lg" className="h-11 w-full text-body" onClick={go(works ? ADD : HOME)}>
           {works ? msg.setup_find() : msg.setup_go_home()}
         </Button>
-        {(library.movies.source !== "default" || library.series.source !== "default") && (
+        {messy && (
           <Button size="lg" variant="secondary" className="h-11 w-full text-body" onClick={go(ORGANIZE)}>
             {msg.setup_organize()}
           </Button>
@@ -275,7 +282,7 @@ const Steps = ({ wanted }: { wanted?: string }) => {
         </SettingsPage>
       )}
       {step === "subtitles" && <Subtitles ways={ways} />}
-      {step === "ready" && <Ready library={library} />}
+      {step === "ready" && <Ready />}
     </Card>
   );
 };
