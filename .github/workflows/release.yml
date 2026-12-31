@@ -10,8 +10,8 @@ name: release
 # certificate (packaging/codesign.ts). Only server releases are the repository's latest.
 # A merge without changesets does nothing. Run by hand it builds one component
 # at a given version; `publish` off only builds.
-# Everything stays as private as the repository: the release, the image on
-# ghcr.io, which inherits the repository's visibility, and its private mirror on Docker Hub.
+# Releases are public, as the repository is. The image on ghcr.io has a visibility of its
+# own, set by hand in the package's settings; its mirror on Docker Hub is private.
 on:
   push:
     branches: [main]
