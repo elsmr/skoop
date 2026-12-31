@@ -35,7 +35,7 @@ const THREE = left({ folders: "done", indexers: "done", info: "skipped" });
 
 export const Folders: Story = at("/welcome/folders", UNSET);
 export const FoldersInTheApp: Story = at("/welcome/folders", UNSET, { inApp: true });
-export const Indexers: Story = { ...at("/welcome/indexers", UNSET), beforeEach: ONE };
+export const Downloads: Story = { ...at("/welcome/indexers", UNSET), beforeEach: ONE };
 export const TitleInfo: Story = { ...at("/welcome/info", UNSET), beforeEach: TWO };
 export const TitleInfoSaved: Story = { ...at("/welcome/info", OWN), beforeEach: TWO };
 export const Subtitles: Story = { ...at("/welcome/subtitles", UNSET), beforeEach: THREE };
