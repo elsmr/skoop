@@ -78,8 +78,9 @@ jobs:
           { echo "$moved"; echo "sha=$(git rev-parse HEAD)"; echo "publish=true"; } >> "$GITHUB_OUTPUT"
 
   # Each target's rqbit addon, built where it runs: release.sh embeds all five.
-  # Ubuntu 22.04 links the Linux ones against glibc 2.35.
-  addon:
+  # Ubuntu 22.04 links the Linux ones against glibc 2.35. A job of their own, as
+  # the image needs only these and macOS runners can be long in coming.
+  addon-linux:
     needs: version
     if: needs.version.outputs.server != ''
     strategy:
@@ -87,11 +88,8 @@ jobs:
         include:
           - { runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
           - { runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu }
-          - { runner: macos-latest, target: aarch64-apple-darwin }
-          - { runner: macos-latest, target: x86_64-apple-darwin }
-          - { runner: windows-latest, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.runner }}
-    steps:
+    steps: &addon-steps
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.version.outputs.sha }}
@@ -111,6 +109,19 @@ jobs:
           name: rqbit-${{ matrix.target }}
           path: packages/rqbit/rqbit.*.node
           if-no-files-found: error
+
+  # The macOS ones link Apple's frameworks, whose SDK only a Mac has.
+  addon:
+    needs: version
+    if: needs.version.outputs.server != ''
+    strategy:
+      matrix:
+        include:
+          - { runner: macos-latest, target: aarch64-apple-darwin }
+          - { runner: macos-latest, target: x86_64-apple-darwin }
+          - { runner: windows-latest, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.runner }}
+    steps: *addon-steps
 
   # Signed with the release key so each published APK installs over the last one.
   tv:
@@ -296,7 +307,7 @@ jobs:
             --title "Skoop desktop $V" --notes-file notes.md --latest=false {} +
 
   binaries:
-    needs: [version, addon]
+    needs: [version, addon-linux, addon]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -347,10 +358,10 @@ jobs:
             packages/cli/dist/release/SHA256SUMS packages/cli/dist/release/skoop.rb
 
   # Each platform builds on its own runner (no QEMU) and pushes by digest;
-  # `manifest` then names the pair. The rqbit stage is the addon the `addon`
-  # job already built, so no Rust compiles here. Layers cache per platform.
+  # `manifest` then names the pair. The rqbit stage is the addon `addon-linux`
+  # already built, so no Rust compiles here. Layers cache per platform.
   image:
-    needs: [version, addon]
+    needs: [version, addon-linux]
     strategy:
       matrix:
         # README "Image variants" says which exist; intel and amd are amd64 only.
