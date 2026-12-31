@@ -137,7 +137,7 @@ test("desktop: Home has no folder warning after the media step, and one for a mi
   await warning.waitFor({ state: "attached", timeout: 10_000 });
   await leave(p, "Your media", "Continue");
   await leave(p, "Downloads", "Continue");
-  await leave(p, "Title info", "Skip");
+  await leave(p, "Title info", "Continue");
   await leave(p, "Subtitles", "Continue");
   await leave(p, "Setup is done", "Find something to watch");
   await p.waitForURL(`${own.url}/`);
@@ -218,7 +218,7 @@ test("setup: following the steps ends in a search that finds a title and a downl
   expect(arrived).toBe(true);
 }, 90_000);
 
-test("setup: every step can be skipped and says what that costs, it does not come back, and only an owner sees it", async () => {
+test("setup: every step can be passed over and says what it is for, it does not come back, and only an owner sees it", async () => {
   const own = await daemon(await bare());
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const p = await context.newPage();
@@ -226,12 +226,12 @@ test("setup: every step can be skipped and says what that costs, it does not com
   for (const [step, cost, button] of [
     ["Your media", "Downloads need both folders", "Skip"],
     ["Downloads", "Skoop finds nothing to download", "Skip"],
-    ["Title info", "artwork is plainer", "Skip"],
+    ["Title info", "Get artwork and info", "Continue"],
     ["Subtitles", "Skoop fetches no subtitles", "Skip"],
   ] as const) {
     await visible(p.getByText(cost));
     await leave(p, step, button);
-    await visible(p.getByRole("link", { name: new RegExp(`^${step}\\s*skipped$`) }));
+    await visible(p.getByRole("link", { name: new RegExp(`^${step}\\s*${button === "Skip" ? "skipped" : "done"}$`) }));
   }
   await visible(p.getByText("Skoop cannot download yet"));
   await leave(p, "Setup is done", "Go to Home");
@@ -307,7 +307,7 @@ test("claim: the daemon's code creates the owner in the browser and signs it in"
   await page.getByRole("button", { name: "Create owner account" }).click();
   // Its folders are in config.toml, so setup has nothing to ask about them.
   await leave(page, "Downloads", "Continue");
-  await leave(page, "Title info", "Skip");
+  await leave(page, "Title info", "Continue");
   await leave(page, "Subtitles", "Continue");
   await leave(page, "Setup is done", "Find something to watch");
   await page.waitForURL(`${d.url}/`);
