@@ -29,8 +29,23 @@ test("a duration that is not a whole number is reported, not thrown", () => {
 
 test("what init wrote does not count as set; changed by hand, it does", async () => {
   const path = join(mkdtempSync(join(tmpdir(), "skoop-config-")), "config.toml");
-  await Bun.write(path, '[handoff]\nstrategy = "hardlink"\nseed_ratio = 2\n[quality]\nprofile = "uhd"\n');
+  await Bun.write(path, '[handoff]\nstrategy = "hardlink"\nseed_ratio = 2\n[quality]\nprofile = "compact"\n');
   expect(unwrap(await loadSources(path)).file).toEqual({ handoff: { seed_ratio: 2 }, quality: {} });
+});
+
+test("the 4K profile an older init wrote does not count as chosen; one typed by hand does", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "skoop-config-")), "config.toml");
+  const quality = async (line: string) => {
+    await Bun.write(path, `[quality]\n${line}\n`);
+    return unwrap(await loadSources(path)).file.quality;
+  };
+  expect(await quality('profile = "uhd"                   # builtin: uhd (2160p first, HDR preferred) | hd')).toEqual(
+    {},
+  );
+  expect(await quality('profile = "uhd"')).toEqual({ profile: "uhd" });
+  expect(await quality('profile = "hd"                   # builtin: uhd (2160p first, HDR preferred) | hd')).toEqual({
+    profile: "hd",
+  });
 });
 
 test("env overrides nest on double underscore and coerce", () => {

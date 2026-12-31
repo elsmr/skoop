@@ -25,6 +25,7 @@ import {
   upsertItem,
 } from "../db";
 import {
+  DEFAULT_PROFILE,
   invalid,
   type Downloader,
   type Episode,
@@ -86,7 +87,7 @@ import { templatesFrom } from "../vocabulary/naming";
 import { extOf, isSubtitle, isVideo, subtitleSuffix } from "../vocabulary/parse";
 import { tagOf } from "../plan/subtitles";
 import { listUsers } from "../db/auth";
-import { BUILTIN, DEFAULT_PROFILE, type Profile, resolveProfile } from "../vocabulary/quality";
+import { BUILTIN, type Profile, resolveProfile } from "../vocabulary/quality";
 import { findReleases, streamFirst, type Found } from "../plan/search";
 import { activeIndexers } from "./indexers";
 import { planWants, streamWants, wantMinutes } from "../plan/wants";

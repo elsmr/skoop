@@ -1,8 +1,8 @@
-import { type ProfileLayer, QualityOverlay, invalid, type QualityView } from "@skoop/contract";
+import { DEFAULT_PROFILE, type ProfileLayer, QualityOverlay, invalid, type QualityView } from "@skoop/contract";
 import type { Config } from "../config";
 import type { Db } from "../db";
 import { getSetting, putSetting, QUALITY_KEY } from "../db/settings";
-import { BUILTIN, BUILTIN_LABELS, DEFAULT_PROFILE, namedProfile, type QualityConfig } from "../vocabulary/quality";
+import { BUILTIN, BUILTIN_LABELS, namedProfile, type QualityConfig } from "../vocabulary/quality";
 import { err, type R } from "@skoop/std/result";
 
 // Where a profile, or the default, comes from. config.toml is the operator's
