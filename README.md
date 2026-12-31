@@ -105,7 +105,7 @@ curl -fsSL https://raw.githubusercontent.com/elsmr/skoop/main/packaging/install.
 This installs the newest server release's tarball into `~/.local/bin`. Server releases
 (`server-v<version>`) carry tarballs for `linux`/`darwin` × `x64`/`arm64`, an experimental
 `skoop-windows-x64.zip`, a Homebrew formula and a multi-arch image on ghcr.io
-(`packaging/release.sh`). While the repository is private, so are its releases.
+(`packaging/release.sh`).
 
 ### Is it really Skoop?
 

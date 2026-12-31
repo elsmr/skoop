@@ -264,7 +264,7 @@ fingerprint is in the README. It needs `SKOOP_CODESIGN_P12` (the key's path) and
 is unsigned (ad hoc on macOS). In the workflow both are secrets, the first one the file in base64.
 A new certificate makes macOS ask again for what it had granted the app, so keep a copy of the key.
 
-Release and image are as private as the repository. A merge without a changeset releases nothing.
+A merge without a changeset releases nothing.
 Run by hand (`workflow_dispatch`), it builds one component at a given version and publishes only
 when `publish` is ticked. To test each channel without publishing anything:
 
