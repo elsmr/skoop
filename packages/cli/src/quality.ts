@@ -1,5 +1,5 @@
 import { DEFAULT_PROFILE, type MediaItem } from "@skoop/contract";
-import { BUILTIN, effectiveQuality, namedProfile, paths, type Profile } from "@skoop/core";
+import { BUILTIN, effectiveQuality, namedProfile, paths, type Profile, replaceFile } from "@skoop/core";
 import { resolveTitle } from "./title";
 import { type Command, type Ctx, EXIT, pipelineOf, print, usage } from "./main";
 import { c, titled } from "./style";
@@ -69,7 +69,7 @@ const pin = (ctx: Ctx, item: MediaItem, profile: string | undefined): RA<number>
   if (!profile && saved?.source === "web")
     return errAsync(fail("quality", `${titled(item)} is pinned in the web app; take it off there`));
   return attemptAsync("quality", Bun.file(paths.configFile).text())
-    .andThen((toml) => attemptAsync("quality", Bun.write(paths.configFile, setTitle(toml, item.imdbId, profile))))
+    .andThen((toml) => attemptAsync("quality", replaceFile(paths.configFile, setTitle(toml, item.imdbId, profile))))
     .map(() => {
       const label = `${titled(item)} · ${item.imdbId}`;
       console.log(profile ? `${label} → profile ${c.bold(profile)}` : `${label} → default profile`);

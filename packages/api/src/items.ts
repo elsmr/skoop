@@ -18,7 +18,7 @@ import type { Media } from "./media";
 import { subsOf, withoutKeys } from "./downloads";
 import { type Handlers, pageOf } from "./ops";
 import * as v from "valibot";
-import { lift, okAsync, type RA, ResultAsync, traverse } from "@skoop/std/result";
+import { fromSafe, lift, okAsync, type RA, ResultAsync, traverse } from "@skoop/std/result";
 
 // A library row before it goes out: the title's whole item, for the refresh to judge.
 type FullRow = Omit<T.LibraryRow, "item"> & { item?: MediaItem };
@@ -113,7 +113,7 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
     };
     const stale = async (r: FullRow) =>
       r.item === undefined || unanswered(r, r.item) || !(await pictures.complete(r.item));
-    void (async () => {
+    const run = async () => {
       const fresh = rows.filter((r) => !refreshed.has(r.imdbId));
       const flags = await Promise.all(fresh.map(stale));
       const todo = fresh.filter((_, i) => flags[i]);
@@ -124,9 +124,10 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
           .fresh(r.imdbId, r.kind)
           .orElse((f) => (log.failure(f), okAsync(undefined)))
           // Passed over by the scan: nothing was known of it.
-          .andTee((i) => i && r.item === undefined && void scan.title(r.imdbId)),
+          .andTee((i) => i && r.item === undefined && void fromSafe(scan.title(r.imdbId))),
       ).map(pushLibrary);
-    })();
+    };
+    void fromSafe(run());
   };
   // Enrichment rows carry the title they belong to, so their state joins by
   // imdb id whether the file came through a download or a backfill.
@@ -182,7 +183,7 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
   // them while another is still looked for.
   pl.watchEnrich({
     onRow: (e) => {
-      if (e.enricher === "subtitles" && e.state !== "skipped") void scan.title(e.imdbId, false);
+      if (e.enricher === "subtitles" && e.state !== "skipped") void fromSafe(scan.title(e.imdbId, false));
     },
   });
   const scanned = { started: false };
@@ -210,7 +211,7 @@ export const itemsApi = (ctx: Ctx, files: Media, probes: ReturnType<typeof probe
             refresh(rows);
             if (!scanned.started) {
               scanned.started = true;
-              void scan.run();
+              void fromSafe(scan.run());
             }
           })
           .andThen((rows) => {

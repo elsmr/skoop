@@ -1,5 +1,5 @@
-import { chmod, mkdir, readdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 import * as p from "@clack/prompts";
 import { type Check, DEFAULT_PROFILE, IndexerSpec, parse } from "@skoop/contract";
 import {
@@ -12,6 +12,7 @@ import {
   parseToml,
   paths,
   publicUrl,
+  replaceFile,
   SCHEMA_URL,
 } from "@skoop/core";
 import { askOwner } from "./claim";
@@ -427,13 +428,7 @@ const render = (d: Draft): string =>
     "",
   ].join("\n");
 
-const write = (file: string, content: string): RA<void> =>
-  attemptAsync(
-    "init",
-    mkdir(dirname(file), { recursive: true })
-      .then(() => writeFile(file, content, { mode: 0o600 }))
-      .then(() => chmod(file, 0o600)),
-  );
+const write = (file: string, content: string): RA<void> => attemptAsync("init", replaceFile(file, content, 0o600));
 
 const writeConfig = (d: Draft): RA<Config> => {
   const toml = render(d);

@@ -215,7 +215,9 @@ const start = (
     subtitle_providers: names(subtitleProviders(ctx.config.enrich.subtitles)),
   });
   // Software always works; a GPU that does not open still deserves a line.
-  void adapters.hwaccel.test().then((h) => (h.ok === true ? log.info : log.warn)("hwaccel", { detail: h.detail }));
+  void fromSafe(adapters.hwaccel.test()).map((h) =>
+    (h.ok === true ? log.info : log.warn)("hwaccel", { detail: h.detail }),
+  );
   const reconcile = ctx.config.daemon.reconcile_min;
   const intervalMs = reconcile.total("milliseconds");
   const cursor = { id: lastEventId(ctx.db).unwrapOr(0) };
@@ -298,7 +300,7 @@ const start = (
     log.failure,
   );
 
-  const trigger = debounce(3_000, 10_000, () => void pass("fs event"));
+  const trigger = debounce(3_000, 10_000, () => void fromSafe(pass("fs event")));
   // A dir that cannot be watched (network mount, inotify limit) is a
   // warning: hooks and the timer still cover it. Errors after setup
   // (a client's temp file vanishing mid-scan, EACCES on a subdir) must not
@@ -322,19 +324,18 @@ const start = (
   const onEdge = (key: string, event: HookEvent) =>
     void inSpan("engine event", { attributes: { "skoop.torrent": key, "skoop.hook": event } }, () =>
       pl.onHook("builtin", key, event),
-    ).match(
-      (download) => {
+    )
+      .map((download) => {
         log.debug("engine event", { key, event, download: download?.id });
         echo();
-      },
-      (f) => log.error("engine event failed", { key, event, scope: f.scope, err: f.message }),
-    );
+      })
+      .orTee((f) => log.error("engine event failed", { key, event, scope: f.scope, err: f.message }));
 
   return server.asyncAndThen((srv) =>
     dirs.andThen((ds) => {
       const watchers = watchAll(ds);
       a.health({ watching: ds });
-      const timer = setInterval(() => void pass("timer"), intervalMs);
+      const timer = setInterval(() => void fromSafe(pass("timer")), intervalMs);
       log.info("listening", {
         url: `http://${srv.hostname}:${srv.port}`,
         reconcile_min: reconcile.total("minutes"),
@@ -349,7 +350,7 @@ const start = (
         else log.warn(CLAIM_MSG, { code: formatSetupCode(setup), url });
       }
       const unwatch = eng?.watch(onEdge);
-      void pass("startup");
+      void fromSafe(pass("startup"));
       return fromSafe(
         new Promise<number>((resolve) => {
           const stopping = { done: false };
@@ -361,8 +362,8 @@ const start = (
             unwatch?.();
             for (const w of watchers) w.close();
             a.close();
-            void srv.stop();
-            void (eng ? eng.stop() : Promise.resolve()).then(() => resolve(EXIT.ok));
+            void srv.stop().catch(() => {});
+            void fromSafe(eng ? eng.stop() : Promise.resolve()).map(() => resolve(EXIT.ok));
           };
           process.once("SIGINT", () => stop("SIGINT"));
           process.once("SIGTERM", () => stop("SIGTERM"));

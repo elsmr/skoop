@@ -1,5 +1,6 @@
 import { readdir, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { replaceFile } from "../../files";
 import * as v from "valibot";
 import {
   blackRuns,
@@ -189,7 +190,7 @@ const tools = (cfg: SkipsConfig, ffmpeg: string, ffprobe: string, nice: string |
   };
 
   const stamp = (path: string) => fs(stat(path)).map((s) => ({ size: s.size, mtimeMs: s.mtimeMs }));
-  const write = (path: string, body: unknown) => fs(Bun.write(path, JSON.stringify(body)));
+  const write = (path: string, body: unknown) => fs(replaceFile(path, JSON.stringify(body)));
 
   // The cached fingerprints of a file's head and tail, computed when the
   // sidecar has none at least that long.

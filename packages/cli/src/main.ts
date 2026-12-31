@@ -20,7 +20,18 @@ import * as v from "valibot";
 import { version as VERSION } from "../package.json";
 import { terminal } from "./log";
 import { startTelemetry, type Telemetry } from "./telemetry";
-import { attempt, describe, err, errAsync, type Failure, ok, okAsync, type R, type RA } from "@skoop/std/result";
+import {
+  attempt,
+  describe,
+  err,
+  errAsync,
+  type Failure,
+  fromSafe,
+  ok,
+  okAsync,
+  type R,
+  type RA,
+} from "@skoop/std/result";
 
 export type Flags = Record<string, string | boolean | (string | boolean)[] | undefined>;
 
@@ -371,7 +382,7 @@ if (import.meta.main) {
   // The daemon is `skoop`; a command is `skoop-cli`, so its calls into the daemon read as one service calling another.
   const service = resolve(commands, Bun.argv.slice(2))?.cmd.service;
   const telemetry = startTelemetry({ name: service ? "skoop" : "skoop-cli", version: VERSION });
-  const exit = (code: number) => void telemetry.shutdown().then(() => process.exit(code));
+  const exit = (code: number) => void fromSafe(telemetry.shutdown()).map(() => process.exit(code));
   // Whatever escaped a Result is a bug; one structured line says where, then the process goes.
   const crash = (kind: string) => (e: unknown) => {
     log.error(kind, {
@@ -387,9 +398,11 @@ if (import.meta.main) {
   // promise is still pending (rqbit starting its session on a first run). Every
   // way out goes through exit(), so this timer never keeps a finished command up.
   setInterval(() => {}, 2 ** 31 - 1);
-  void run(commands, Bun.argv.slice(2), telemetry).match(exit, (f) => {
-    const code = exitCode(f);
-    (code === EXIT.ok ? console.log : console.error)(f.scope === "usage" ? f.message : describe(f));
-    exit(code);
-  });
+  void run(commands, Bun.argv.slice(2), telemetry)
+    .map(exit)
+    .mapErr((f) => {
+      const code = exitCode(f);
+      (code === EXIT.ok ? console.log : console.error)(f.scope === "usage" ? f.message : describe(f));
+      exit(code);
+    });
 }

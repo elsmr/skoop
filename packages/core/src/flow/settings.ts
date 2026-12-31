@@ -131,7 +131,9 @@ const webUrl = (s: string) => {
 };
 
 const bindable = (hostname: string, port: number): R<void> =>
-  attempt("settings", () => Bun.serve({ hostname, port, fetch: () => new Response() })).map((s) => void s.stop(true));
+  attempt("settings", () => Bun.serve({ hostname, port, fetch: () => new Response() })).map(
+    (s) => void s.stop(true).catch(() => {}),
+  );
 
 // `running` is this daemon's, whose own ports are taken by itself.
 const listenWhy = (listen: string, next: Config, running: Config): string | undefined => {

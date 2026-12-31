@@ -190,7 +190,7 @@ export const clientMetadata = (id: string): RA<ClientMetadata> => {
     )
     .andThen((res) => {
       if (res.status !== 200 || !JSON_TYPE.test(res.headers.get("content-type") ?? "")) {
-        void res.body?.cancel().catch(() => {});
+        if (res.body) void res.body.cancel().catch(() => {});
         return errAsync(
           fail(SCOPE, `expected a 200 JSON document, got ${res.status} ${res.headers.get("content-type")}`),
         );

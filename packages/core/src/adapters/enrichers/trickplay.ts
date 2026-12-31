@@ -1,5 +1,6 @@
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { patient, replaceFile } from "../../files";
 import * as v from "valibot";
 import { type Hwaccel, keyframeOnly } from "../../plan/hwaccel";
 import { ffmpegArgs, readTrickplay, type TrickplayConfig, TrickplayInfo, trickplayPaths } from "../../plan/trickplay";
@@ -41,7 +42,7 @@ export const trickplayEnricher = (
   const cut = (bin: string, t: Target, tmp: string, hw?: Hwaccel, pixFmt?: string): RA<void> => {
     const args = ffmpegArgs(cfg, t.path, join(tmp, "%d.jpg"), hw, pixFmt);
     const cmd = [...(nice ? [nice, "-n", "10"] : []), bin, ...args];
-    return fs(rm(tmp, { recursive: true, force: true }).then(() => mkdir(tmp, { recursive: true })))
+    return fs(patient(() => rm(tmp, { recursive: true, force: true })).then(() => mkdir(tmp, { recursive: true })))
       .andThen(() =>
         fs(
           (async () => {
@@ -89,7 +90,11 @@ export const trickplayEnricher = (
       .andThen((names) =>
         names.length === 0
           ? err(fail(SCOPE, "ffmpeg produced no sheets"))
-          : fs(Promise.all(names.map((n) => rename(join(tmp, n), out.sheet(Number(n.replace(".jpg", ""))))))),
+          : fs(
+              Promise.all(
+                names.map((n) => patient(() => rename(join(tmp, n), out.sheet(Number(n.replace(".jpg", "")))))),
+              ),
+            ),
       )
       .andThen(() => fs(stat(t.path)))
       .map((s): TrickplayInfo => ({
@@ -100,8 +105,8 @@ export const trickplayEnricher = (
         width: cfg.width,
         quality: cfg.quality,
       }))
-      .andThen((info) => fs(Bun.write(out.info, JSON.stringify(info))).map(() => info))
-      .andTee(() => fs(rm(tmp, { recursive: true, force: true })));
+      .andThen((info) => fs(replaceFile(out.info, JSON.stringify(info))).map(() => info))
+      .andTee(() => fs(patient(() => rm(tmp, { recursive: true, force: true }))));
   };
 
   const current = (have: TrickplayInfo) =>

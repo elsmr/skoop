@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import * as v from "valibot";
+import { replaceFile } from "../files";
 import { fresh } from "./skips";
 import { derived } from "./trickplay";
 import { attemptAsync, okAsync, type RA } from "@skoop/std/result";
@@ -78,7 +79,7 @@ export const nudgeTiming = (video: string, key: string, seconds: number): RA<Tim
       const { [key]: _, ...rest } = t.manual ?? {};
       const manual = seconds === 0 ? rest : { ...rest, [key]: seconds };
       const next: Timing = { ...t, manual: Object.keys(manual).length ? manual : undefined };
-      return attemptAsync("timing", Bun.write(timingPath(video), JSON.stringify(next))).map(() => next);
+      return attemptAsync("timing", replaceFile(timingPath(video), JSON.stringify(next))).map(() => next);
     });
 
 // ebur128 logs momentary loudness every 100 ms. Film dialogue is louder

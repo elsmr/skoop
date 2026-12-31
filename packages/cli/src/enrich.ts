@@ -142,7 +142,7 @@ const follow = (res: Response, first: RunView): RA<RunView> => {
         if (!r) continue;
         status(progressLine(r));
         if (r.pending === 0) {
-          void reader.cancel();
+          void reader.cancel().catch(() => {});
           return r;
         }
       }

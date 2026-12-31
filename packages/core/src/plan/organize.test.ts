@@ -1,12 +1,16 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
 import { mkdir, mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { MediaItem, MetadataService } from "@skoop/contract";
 import { unwrap } from "../test";
 import { templatesFrom } from "../vocabulary/naming";
 import { apply, CONFLICT, type Proposal, proposeAll, scan } from "./organize";
 import { okAsync } from "@skoop/std/result";
+
+afterEach(() => mock.restore());
 
 const movie: MediaItem = { imdbId: "tt0000001", kind: "movie", title: "Harbor Lights", year: 2017, ids: {} };
 const meta: MetadataService = {
@@ -109,6 +113,43 @@ test("conflict resolved for this file: the library copy is replaced", async () =
   expect(outcomes.flatMap((o) => o.applied.map((a) => a.strategy))).toEqual(["replaced"]);
   expect(await exists(old)).toBe(false);
   expect(await Bun.file(join(lib.movies, DST)).text()).toBe("4k version, 4k version, 4k version");
+});
+
+test("conflict resolved for this file: the library copy comes back when this one cannot take its place", async () => {
+  const { lib, old } = await conflictSetup();
+  await run(lib, (p) => {
+    if (p.conflicts.length === 0) return p;
+    rmSync(join(old, "Harbor.Lights.2017.2160p-GRP.mkv"));
+    return { ...p, resolutions: p.conflicts.map((move) => ({ move, keep: "this" })) };
+  });
+  expect(await Bun.file(join(lib.movies, DST)).text()).toBe("1080p version, other bytes entirely");
+  expect(await readdir(dirname(join(lib.movies, DST)))).toEqual(["Harbor Lights (2017).mkv"]);
+});
+
+test("conflict resolved for the library copy: this file stays when that one is gone by now", async () => {
+  const { lib, old } = await conflictSetup();
+  const { outcomes } = await run(lib, (p) => {
+    if (p.conflicts.length === 0) return p;
+    rmSync(join(lib.movies, DST));
+    return { ...p, resolutions: p.conflicts.map((move) => ({ move, keep: "library" })) };
+  });
+  expect(outcomes.map((o) => o.failure)).toEqual([expect.stringContaining("ENOENT")]);
+  expect(await readdir(old)).toEqual(["Harbor.Lights.2017.2160p-GRP.mkv"]);
+});
+
+test("a folder that cannot be read is not swept as empty", async () => {
+  const { lib } = await setup();
+  const old = join(lib.movies, "Harbor.Lights.2017.1080p-GRP");
+  await Bun.write(join(old, "CD2", "film.mkv"), "film");
+  const { outcomes } = await run(lib, (p) => {
+    spyOn(fs, "readdir").mockImplementation((): Promise<never> =>
+      Promise.reject(Object.assign(new Error("EMFILE: too many open files"), { code: "EMFILE" })),
+    );
+    return { ...p, moves: [], verified: false, note: "no media" };
+  });
+  mock.restore();
+  expect(outcomes.map((o) => [o.swept, o.failure])).toEqual([[false, expect.stringContaining("EMFILE")]]);
+  expect(await Bun.file(join(old, "CD2", "film.mkv")).text()).toBe("film");
 });
 
 test("a pinned identity is planned without matching against the folder name", async () => {

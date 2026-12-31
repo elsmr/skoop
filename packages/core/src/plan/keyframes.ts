@@ -1,6 +1,6 @@
-import { mkdir, stat } from "node:fs/promises";
-import { dirname } from "node:path";
+import { stat } from "node:fs/promises";
 import { parseJsonWith, Keyframes } from "@skoop/contract";
+import { replaceFile } from "../files";
 import { derived } from "./trickplay";
 import { attemptAsync, okAsync, type RA } from "@skoop/std/result";
 
@@ -22,10 +22,7 @@ export const writeKeyframes = (video: string, index: Pick<Keyframes, "offset" | 
   attemptAsync(SCOPE, stat(video)).andThen((s) => {
     const full: Keyframes = { offset: index.offset, times: index.times, size: s.size, mtimeMs: s.mtimeMs };
     const out = keyframesPath(video);
-    return attemptAsync(
-      SCOPE,
-      mkdir(dirname(out), { recursive: true }).then(() => Bun.write(out, JSON.stringify(full))),
-    ).map(() => full);
+    return attemptAsync(SCOPE, replaceFile(out, JSON.stringify(full))).map(() => full);
   });
 
 export type Segment = { start: number; end: number };

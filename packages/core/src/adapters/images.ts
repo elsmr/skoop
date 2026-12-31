@@ -5,7 +5,7 @@ import { log } from "../log";
 import type { MediaItem } from "@skoop/contract";
 import { inSpan, SpanKind } from "../telemetry";
 import { upstream as fakeable } from "./http";
-import { backoff } from "@skoop/std/backoff";
+import { patient } from "../files";
 import { attemptAsync, errAsync, fail, failure, fromSafe, okAsync, type RA } from "@skoop/std/result";
 
 const SCOPE = "images";
@@ -91,16 +91,6 @@ const outputs = (c: Codecs, [w, h]: [number, number], stem: string): string[] =>
   ];
 };
 
-// On Windows a file someone else has open cannot be renamed, and a virus scanner opens every new one.
-const BUSY = new Set<unknown>(["EBUSY", "EPERM", "EACCES"]);
-const RETRIES = 5;
-const place = (from: string, to: string, tried = 0): Promise<void> =>
-  rename(from, to).catch(async (e: unknown) => {
-    if (tried === RETRIES || !(e instanceof Error && "code" in e && BUSY.has(e.code))) return Promise.reject(e);
-    await Bun.sleep(backoff(tried, { baseMs: 50, maxMs: 1_000 }));
-    return place(from, to, tried + 1);
-  });
-
 export type ImagesConfig = { cache_mb: number };
 
 export type Images = {
@@ -144,7 +134,9 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
     return have.every(Boolean);
   };
   const remove = (stem: string): Promise<void> =>
-    Promise.all(Object.values(TYPES).map((ext) => rm(`${stem}.${ext}`, { force: true }))).then(() => undefined);
+    Promise.all(Object.values(TYPES).map((ext) => patient(() => rm(`${stem}.${ext}`, { force: true })))).then(
+      () => undefined,
+    );
 
   // Not adapters/http.ts (no retries, no redirects), so its own client span.
   // Redirects are followed by hand: each hop must stay on the allowed hosts
@@ -213,11 +205,11 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
             code === 0 ? okAsync(undefined) : errAsync(fail(SCOPE, `ffmpeg exit ${code}: ${errText.trim()}`)),
           ),
         )
-          .andThen(() => attemptAsync(SCOPE, Promise.all(files.map((f) => place(`${f}.tmp`, f)))))
+          .andThen(() => attemptAsync(SCOPE, Promise.all(files.map((f) => patient(() => rename(`${f}.tmp`, f))))))
           .orElse((f) =>
-            fromSafe(Promise.allSettled(files.map((file) => rm(`${file}.tmp`, { force: true })))).andThen(() =>
-              errAsync(f),
-            ),
+            fromSafe(
+              Promise.allSettled(files.map((file) => patient(() => rm(`${file}.tmp`, { force: true })))),
+            ).andThen(() => errAsync(f)),
           );
       })
       .andThen(() => okAsync(undefined));
@@ -359,7 +351,7 @@ export const images = (dir: string, config: ImagesConfig, ffmpeg = Bun.which("ff
         attemptAsync(SCOPE, mkdir(cacheDir, { recursive: true }))
           .andThen(() => upstream(url))
           .andThen((bytes) => encode(bytes, [[CACHE, stem]]))
-          .andTee(() => void evict())
+          .andTee(() => void evict().catch((e: unknown) => log.failure(failure(SCOPE)(e))))
           .andTee(() => inflight.delete(key))
           .orTee(() => inflight.delete(key));
       inflight.set(key, pending);
