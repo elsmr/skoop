@@ -23,13 +23,18 @@ const describe = (p: Profile) =>
 const effective = (ctx: Ctx) =>
   effectiveQuality(ctx.config, ctx.db).unwrapOr({ quality: ctx.config.quality, profiles: ctx.config.quality.profiles });
 
+const namesOf = (ctx: Ctx) => [...new Set([...Object.keys(BUILTIN), ...Object.keys(effective(ctx).profiles)])];
+
 const listProfiles = (ctx: Ctx): number => {
   const { quality: q, profiles } = effective(ctx);
-  const names = [...Object.keys(BUILTIN), ...Object.keys(profiles)];
+  const names = namesOf(ctx);
   const active = q.profile ?? "uhd";
   print(ctx.json, { active, profiles: names, titles: ctx.config.titles }, () =>
     [
-      ...names.map((n) => `${n === active ? c.green("●") : c.dim("○")} ${n}${BUILTIN[n] ? c.dim("  builtin") : ""}`),
+      ...names.map(
+        (n) =>
+          `${n === active ? c.green("●") : c.dim("○")} ${n}${BUILTIN[n] ? c.dim(profiles[n] ? "  builtin, changed" : "  builtin") : ""}`,
+      ),
       ...(Object.keys(ctx.config.titles).length
         ? ["", c.dim("pinned titles:"), ...Object.entries(ctx.config.titles).map(([id, t]) => `  ${id}  ${t.quality}`)]
         : []),
@@ -38,10 +43,7 @@ const listProfiles = (ctx: Ctx): number => {
   return EXIT.ok;
 };
 
-const unknown = (ctx: Ctx, name: string) =>
-  usage(
-    `unknown profile '${name}' (have: ${[...Object.keys(BUILTIN), ...Object.keys(effective(ctx).profiles)].join(", ")})`,
-  );
+const unknown = (ctx: Ctx, name: string) => usage(`unknown profile '${name}' (have: ${namesOf(ctx).join(", ")})`);
 
 const showProfile = (ctx: Ctx, name: string): RA<number> => {
   const p = namedProfile(name, effective(ctx).profiles);

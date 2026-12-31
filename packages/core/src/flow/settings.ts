@@ -65,15 +65,11 @@ const split = (key: string) => key.split(".");
 // Not here, and why.
 export const ELSEWHERE: Record<string, string> = {
   library: "PUT /api/settings/library, which makes the folders",
-  "quality.profile": "PUT /api/settings/quality, together with the profiles",
-  "quality.profiles": "PUT /api/settings/quality",
+  quality: "PUT /api/settings/quality, in a profile; over every profile in config.toml only",
   "clients.transmission": "PUT /api/settings/clients, which tests it first",
   "clients.qbittorrent": "PUT /api/settings/clients, which tests it first",
   indexers: "/api/indexers and /api/settings/trackers",
   playback: "PUT /api/settings/playback",
-  "quality.mb_per_min": "gone; the schema keeps it to say so",
-  "quality.movie.mb_per_min": "gone; the schema keeps it to say so",
-  "quality.episode.mb_per_min": "gone; the schema keeps it to say so",
 };
 const elsewhere = (path: string[]) => Object.entries(ELSEWHERE).find(([k]) => covers(split(k), path))?.[1];
 
@@ -89,7 +85,6 @@ const isSecret = (path: string[]) => /(^|_)(key|token|secret|pass|password)$/.te
 const LIVE = [
   "handoff",
   "naming",
-  "quality",
   "titles",
   "disk",
   "metadata",
@@ -108,7 +103,7 @@ const isLive = (path: string[]) => LIVE.some((l) => covers(l, path));
 // ---- what a save refuses beyond the schema ---------------------------------
 
 // Numbers are whole and 0 to 1,000,000 unless they are here.
-const FRACTIONS = [/^handoff\.seed_ratio$/, /^disk\.min_free_gb$/, /^quality\..*bitrate\./];
+const FRACTIONS = [/^handoff\.seed_ratio$/, /^disk\.min_free_gb$/];
 const RANGES: Record<string, [number, number]> = {
   // 0 never stops passing; past 24 days setInterval wraps around to that too.
   "daemon.reconcile_min": [1, 10_080],
@@ -179,10 +174,6 @@ const why = ({ key, value, next, running, db }: Checked): string | undefined => 
           () => "is taken",
         );
   }
-  if (path.at(-3) === "bitrate") {
-    const [min, max] = ["min", "max"].map((end) => getPath(next, [...path.slice(0, -1), end]));
-    return typeof min === "number" && typeof max === "number" && min >= max ? "min must be below max" : undefined;
-  }
   if (/(^|_)url$/.test(name)) return webUrl(String(value));
   if (key === "naming.movie" || key === "naming.episode")
     return attempt("settings", () =>
@@ -244,6 +235,19 @@ const usable = (operator: Table, saved: Saved): Saved => {
   return kept;
 };
 
+// Rules over every profile, which the app once saved here. It has no field for
+// them, so in force they would change what is picked with nothing to show it.
+const withoutQuality = (db: Db, saved: Saved): Saved => {
+  const kept = Object.fromEntries(Object.entries(saved).filter(([key]) => split(key)[0] !== "quality"));
+  const gone = Object.keys(saved).filter((key) => !(key in kept));
+  if (gone.length === 0) return saved;
+  log.warn("quality rules saved over every profile are dropped: set them in a profile", {
+    rules: Object.fromEntries(gone.map((key) => [key, saved[key]])),
+  });
+  putSetting(db, CONFIG_KEY, kept).mapErr(log.failure);
+  return kept;
+};
+
 const pick = (saved: Saved, live: boolean): Saved =>
   Object.fromEntries(Object.entries(saved).filter(([key]) => isLive(split(key)) === live));
 
@@ -275,7 +279,7 @@ export const openSettings = (sources: Sources, db: Db): R<Settings> => {
   const fromEnv = applyEnv({}, sources.env);
   return Result.combine([
     parseConfig({}),
-    getSetting(db, CONFIG_KEY, SettingsPatch).map((s) => usable(operator, s ?? {})),
+    getSetting(db, CONFIG_KEY, SettingsPatch).map((s) => usable(operator, withoutQuality(db, s ?? {}))),
   ]).andThen(([defaults, boot]) =>
     parseConfig(under(operator, boot)).map((initial): Settings => {
       const state = { saved: boot, config: initial };

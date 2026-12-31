@@ -16,7 +16,10 @@ const window = doc(
 export const ProfileLayer = v.partial(
   v.strictObject({
     label: doc(v.string(), "Name shown where a profile is chosen (web UI); defaults to the key."),
-    base: doc(v.string(), "Profile this one starts from: uhd (default), hd, compact, or another of yours."),
+    base: doc(
+      v.string(),
+      "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that.",
+    ),
     resolutions: doc(
       v.array(v.picklist(RESOLUTIONS)),
       "Preference order, best first (100 points per step). A resolution not listed is rejected.",
@@ -67,9 +70,15 @@ export const QualityView = v.object({
       id: v.string(),
       label: v.string(),
       source: v.picklist(QUALITY_SOURCES),
+      // Whether there is a built-in one of this name, also where `layer` changes it.
+      builtin: v.boolean(),
       layer: v.optional(ProfileLayer),
+      // Every rule of it, those from its base included; absent when its base loops.
+      rules: v.optional(ProfileLayer),
     }),
   ),
+  // The keys config.toml sets over every profile: "audio", "movie".
+  over: v.array(v.string()),
 });
 export type QualityView = v.InferOutput<typeof QualityView>;
 
