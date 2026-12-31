@@ -199,6 +199,20 @@ test("setup: following the steps ends in a search that finds a title and a downl
   await subdl.getByLabel("API key").fill("a-real-key");
   await subdl.getByRole("button", { name: "Test and save" }).click();
   await visible(subdl.getByText("SubDL accepts it."));
+  // Who the site is, by keyboard; then it goes one down, and stays there.
+  await p.getByRole("checkbox", { name: "SubDL" }).press("Tab");
+  await visible(p.getByRole("link", { name: "Get a free key" }));
+  await p.keyboard.press("Escape");
+  const moved = p.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PATCH");
+  await p.getByRole("button", { name: "Move SubDL" }).press("ArrowDown");
+  expect((await moved).ok()).toBe(true);
+  await p.reload();
+  await visible(p.getByRole("button", { name: "Move SubDL" }));
+  const sites = p.getByRole("list", { name: "Subtitle sites" }).getByRole("checkbox");
+  expect(await sites.evaluateAll((all) => all.map((x) => x.getAttribute("aria-label")))).toEqual([
+    "OpenSubtitles",
+    "SubDL",
+  ]);
   await leave(p, "Subtitles", "Continue");
 
   await leave(p, "Setup is done", "Find something to watch");
