@@ -35,6 +35,19 @@ test.skipIf(windows)("replaceFile: the mode stays, and a link stays a link to th
   expect((await stat(file)).mode & 0o777).toBe(0o600);
 });
 
+test.skipIf(windows || process.getuid?.() === 0)(
+  "replaceFile: a file whose folder is not ours to write in is written in place",
+  async () => {
+    const d = await dir();
+    await Bun.write(join(d, "config.toml"), "old");
+    await chmod(d, 0o555);
+    await replaceFile(join(d, "config.toml"), "new");
+    await chmod(d, 0o755);
+    expect(await Bun.file(join(d, "config.toml")).text()).toBe("new");
+    expect(await readdir(d)).toEqual(["config.toml"]);
+  },
+);
+
 test.skipIf(!windows)("a file held for a moment is replaced and deleted once it is let go", async () => {
   const path = join(await dir(), "a.en.srt");
   await Bun.write(path, "old");

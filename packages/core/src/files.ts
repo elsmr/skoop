@@ -1,4 +1,4 @@
-import { mkdir, open, realpath, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { backoff } from "@skoop/std/backoff";
 
@@ -22,28 +22,34 @@ export const flush = async (path: string): Promise<void> => {
   await file?.sync().finally(() => file.close());
 };
 
+// A file mounted into a container by itself cannot be renamed onto (EBUSY), and the folder around
+// it may not be ours to write in.
+const IN_PLACE = new Set<unknown>(process.platform === "win32" ? [] : ["EBUSY", "EACCES", "EPERM", "EROFS"]);
+
 // Writes a small file whole or not at all: whatever goes wrong halfway leaves the one that was
-// there. It keeps that one's mode unless told another, and a link stays a link.
+// there. It keeps that one's owner, and its mode unless told another; a link stays a link. Only
+// where nothing can be renamed onto the file is it written in place.
 export const replaceFile = async (path: string, data: string | Uint8Array, mode?: number): Promise<void> => {
   const target = await realpath(path).catch(() => path);
-  const kept =
-    mode ??
-    (await stat(target)
-      .then((s) => s.mode & 0o777)
-      .catch(() => 0o666));
+  const old = await stat(target).catch(() => undefined);
   // A name of its own, as two may write the same file at once.
   const tmp = `${target}.${crypto.randomUUID().slice(0, 8)}.tmp`;
   await mkdir(dirname(target), { recursive: true });
   const write = async () => {
-    const file = await open(tmp, "wx", kept);
-    await file
-      .writeFile(data)
-      .then(() => file.sync())
-      .finally(() => file.close());
+    const file = await open(tmp, "wx", mode ?? (old ? old.mode & 0o777 : 0o666));
+    const fill = async () => {
+      // Only root may give a file away; anyone else owns the old one already, or cannot help it.
+      if (old && process.platform !== "win32") await file.chown(old.uid, old.gid).catch(() => {});
+      await file.writeFile(data);
+      await file.sync();
+    };
+    await fill().finally(() => file.close());
     await patient(() => rename(tmp, target));
   };
   await write().catch(async (e: unknown) => {
     await rm(tmp, { force: true }).catch(() => {});
-    return Promise.reject(e);
+    return old?.isFile() && e instanceof Error && "code" in e && IN_PLACE.has(e.code)
+      ? writeFile(target, data)
+      : Promise.reject(e);
   });
 };
