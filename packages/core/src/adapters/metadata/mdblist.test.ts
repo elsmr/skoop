@@ -40,3 +40,43 @@ test("404 is not found, not a failure", async () => {
   serve(404, { error: "not found" });
   expect((await mdblist({ api_key: "k" }).get("tt0000001", "movie"))._unsafeUnwrap()).toBeUndefined();
 });
+
+test("a field of another shape, or one nobody knows, does not fail the lookup", async () => {
+  serve(200, {
+    id: "x",
+    imdb_id: null,
+    title: "Vellmar",
+    year: "1979",
+    type: "show",
+    ratings: [null, { source: 3 }, { source: "imdb", value: "8.1" }, { source: "tomatoes", value: "n/a" }],
+    ids: { tmdb: { id: 1 }, mdblist: "0b1c" },
+    next_episode: null,
+    new_thing: [[]],
+  });
+  const p = mdblist({ api_key: "k" });
+  expect((await p.get("tt0000002", "series"))._unsafeUnwrap()).toEqual({
+    imdbId: "tt0000002",
+    kind: "series",
+    title: "Vellmar",
+    year: 1979,
+    ratings: { imdb: 8.1 },
+    ids: {},
+  });
+  expect(await p.test()).toMatchObject({ ok: true });
+});
+
+test("the check says why MDBList did not answer; only a 401 is about the key", async () => {
+  const p = mdblist({ api_key: "k" });
+  serve(401, { error: "Invalid API key" });
+  expect(await p.test()).toMatchObject({ ok: false, code: "key_refused" });
+  serve(429, { error: "Daily API limit exceeded!" });
+  expect(await p.test()).toEqual({
+    name: "mdblist",
+    ok: false,
+    detail: "mdblist: HTTP 429: Daily API limit exceeded!",
+  });
+  serve(403, { error: "Account blocked" });
+  expect(await p.test()).toEqual({ name: "mdblist", ok: false, detail: "mdblist: HTTP 403: Account blocked" });
+  serve(200, { response: false });
+  expect((await p.test()).detail).toContain("no title or type in it, only: response");
+});

@@ -1,12 +1,11 @@
 import * as v from "valibot";
 import { parse, type SubtitleHit, type SubtitleProvider, type SubtitleQuery } from "@skoop/contract";
 import { toCheck } from "../check";
-import { getJson, qs, request, statusOf } from "../http";
+import { getJson, type HttpInit, qs, request, statusOf } from "../http";
 import { attemptAsync, errAsync, fail, okAsync, type RA } from "@skoop/std/result";
 
 const SCOPE = "opensubtitles";
 const API = "api.opensubtitles.com";
-const TOKEN_TTL = { hours: 12 };
 
 // OpenSubtitles splits a few languages by region where we do not.
 const TO_OS = new Map([
@@ -15,7 +14,6 @@ const TO_OS = new Map([
 ]);
 const FROM_OS = new Map([...TO_OS].map(([a, b]) => [b, a]));
 
-const Login = v.object({ token: v.string(), base_url: v.optional(v.string()) });
 const Search = v.object({
   data: v.array(
     v.object({
@@ -33,7 +31,6 @@ const Search = v.object({
   ),
 });
 const Download = v.object({ link: v.string() });
-const User = v.object({ data: v.object({ remaining_downloads: v.number(), allowed_downloads: v.number() }) });
 
 // "tt0123456" → 123456: the API wants the bare number.
 const numericImdb = (id: string) => Number(id.slice(2));
@@ -68,52 +65,46 @@ export const searchParams = (q: SubtitleQuery) => {
   });
 };
 
-// Free accounts get ~20 downloads a day; a 406 means the rest wait for the
+// A free key gets 5 downloads per IP address a day; a 406 means the rest wait for the
 // next UTC midnight, when the quota resets.
 const nextUtcMidnight = (now = Temporal.Now.instant()) =>
   now.toZonedDateTimeISO("UTC").startOfDay().add({ days: 1 }).toInstant();
 
-export const opensubtitles = (cfg: { api_key: string; user: string; pass: string }): SubtitleProvider => {
-  const headers = { "Api-Key": cfg.api_key, "Content-Type": "application/json" };
-  const state: { session?: { token: string; host: string; at: Temporal.Instant }; pausedUntil?: Temporal.Instant } = {};
-
-  const login = (): RA<{ token: string; host: string }> => {
-    const s = state.session;
-    if (s && Temporal.Instant.compare(Temporal.Now.instant(), s.at.add(TOKEN_TTL)) < 0) return okAsync(s);
-    return request(SCOPE, `https://${API}/api/v1/login`, {
+export const opensubtitles = (apiKey: string): SubtitleProvider => {
+  const headers = { "Api-Key": apiKey, "Content-Type": "application/json" };
+  const state: { pausedUntil?: Temporal.Instant } = {};
+  const link = (fileId: number, init: HttpInit = {}) =>
+    request(SCOPE, `https://${API}/api/v1/download`, {
+      ...init,
       method: "POST",
       headers,
-      body: JSON.stringify({ username: cfg.user, password: cfg.pass }),
-    })
-      .andThen((res) => attemptAsync<unknown>(SCOPE, res.json()))
-      .andThen(parse(SCOPE, Login))
-      .map((l) => {
-        const session = { token: l.token, host: l.base_url ?? API, at: Temporal.Now.instant() };
-        state.session = session;
-        return session;
-      });
-  };
+      body: JSON.stringify({ file_id: fileId, sub_format: "srt" }),
+    });
 
   const download = (hit: SubtitleHit): RA<Uint8Array> => {
     if (state.pausedUntil && Temporal.Instant.compare(Temporal.Now.instant(), state.pausedUntil) < 0)
       return errAsync(fail(SCOPE, `daily quota exhausted until ${state.pausedUntil.toString()}`));
-    return login()
-      .andThen((s) =>
-        request(SCOPE, `https://${s.host}/api/v1/download`, {
-          method: "POST",
-          headers: { ...headers, Authorization: `Bearer ${s.token}` },
-          body: JSON.stringify({ file_id: Number(hit.id), sub_format: "srt" }),
-        }).mapErr((f) => {
-          if (statusOf(f) === 406) state.pausedUntil = nextUtcMidnight();
-          if (statusOf(f) === 401) state.session = undefined;
-          return f;
-        }),
-      )
+    return link(Number(hit.id))
+      .mapErr((f) => {
+        if (statusOf(f) === 406) state.pausedUntil = nextUtcMidnight();
+        return f;
+      })
       .andThen((res) => attemptAsync<unknown>(SCOPE, res.json()))
       .andThen(parse(SCOPE, Download))
       .andThen((d) => request(SCOPE, d.link))
       .andThen((res) => attemptAsync(SCOPE, res.bytes()));
   };
+
+  // Searching works with any key, so a download is asked for, of no file, which costs none of the quota.
+  // A wrong key is refused before the file is looked at; any other complaint is about the file.
+  const check = (): RA<string> =>
+    link(0, { anyStatus: true }).andThen(({ status }) =>
+      status === 401 || status === 403
+        ? errAsync({ ...fail(SCOPE, `HTTP ${status} from ${API}`), code: "key_refused" })
+        : status === 429 || status >= 502
+          ? errAsync(fail(SCOPE, `HTTP ${status} from ${API}`))
+          : okAsync(status === 406 ? "key ok, no downloads left today" : "key ok"),
+    );
 
   return {
     name: SCOPE,
@@ -124,15 +115,6 @@ export const opensubtitles = (cfg: { api_key: string; user: string; pass: string
             b.data.map((d) => toHit(d.attributes)).filter((h): h is SubtitleHit => h !== undefined),
           ),
     download,
-    test: () =>
-      toCheck(
-        SCOPE,
-        login().andThen((s) =>
-          getJson(SCOPE, `https://${s.host}/api/v1/infos/user`, User, {
-            headers: { ...headers, Authorization: `Bearer ${s.token}` },
-          }),
-        ),
-        (u) => `${u.data.remaining_downloads}/${u.data.allowed_downloads} downloads left today`,
-      ),
+    test: () => toCheck(SCOPE, check(), (detail) => detail),
   };
 };

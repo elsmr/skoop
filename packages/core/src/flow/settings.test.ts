@@ -34,11 +34,6 @@ type Row = { value: unknown; is?: "secret"; restart?: true; with?: SettingsPatch
 const now = (value: unknown, more: SettingsPatch = {}): Row => ({ value, with: more });
 const secret = (value: string, more: SettingsPatch = {}): Row => ({ value, is: "secret", with: more });
 const later = (value: unknown, more: SettingsPatch = {}): Row => ({ value, restart: true, with: more });
-const os = {
-  "enrich.subtitles.opensubtitles.api_key": "k",
-  "enrich.subtitles.opensubtitles.user": "u",
-  "enrich.subtitles.opensubtitles.pass": "p",
-};
 const jellyfin = { "players.jellyfin.url": "http://nas:8096", "players.jellyfin.api_key": "k" };
 const plex = { "players.plex.url": "http://nas:32400", "players.plex.token": "k" };
 const oidc = {
@@ -73,9 +68,7 @@ const TABLE: Record<string, Row> = {
   "enrich.deadline_days": now(3),
   "enrich.subtitles.languages": now(["nl"]),
   "enrich.subtitles.providers": now(["subdl"]),
-  "enrich.subtitles.opensubtitles.api_key": secret("k", os),
-  "enrich.subtitles.opensubtitles.user": now("u", os),
-  "enrich.subtitles.opensubtitles.pass": secret("p", os),
+  "enrich.subtitles.opensubtitles.api_key": secret("k"),
   "enrich.subtitles.subdl.api_key": secret("k"),
   "enrich.subtitles.sdh": now(true),
   "enrich.trickplay.enabled": now(true),
@@ -125,13 +118,12 @@ const concrete = (pattern: string) => pattern.replace("titles.*", "titles.tt0000
 test("every key of the schema is settable here, or listed with where it is", () => {
   const keys = SETTINGS.map((k) => k.path.join("."));
   expect(keys.toSorted()).toEqual(Object.keys(TABLE).toSorted());
-  expect(Object.keys(ELSEWHERE)).toHaveLength(6);
+  expect(Object.keys(ELSEWHERE)).toHaveLength(8);
 });
 
 test("every key has a field in the web app's settings", () => {
   // What the pages put into a key they build.
   const parts: Record<string, string[]> = {
-    OPENSUBTITLES: ["enrich.subtitles.opensubtitles"],
     IN_USE: ["enrich.subtitles.providers"],
     OIDC: ["auth.oidc"],
     SCIM: ["auth.scim"],

@@ -279,9 +279,17 @@ const json = (body: unknown) => Response.json(body);
 const SERVICES: Record<string, unknown> = {
   "3/configuration": {},
   "": { Response: "True" },
-  "imdb/any/tt0111161": {},
-  "api/v1/login": { token: "t" },
-  "api/v1/infos/user": { data: { allowed_downloads: 20, remaining_downloads: 20 } },
+  "imdb/any/tt0111161": {
+    id: 1,
+    imdb_id: "tt0111161",
+    title: "Fake",
+    year: 2020,
+    type: "movie",
+    score: 80,
+    ratings: [{ source: "imdb", value: 8.1, score: 81, votes: 1000 }],
+    streams: [],
+  },
+  "api/v1/download": {},
   "System/Info": { Version: "10.11.0" },
   "library/sections": { MediaContainer: { Directory: [] } },
 };

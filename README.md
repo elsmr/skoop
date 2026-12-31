@@ -720,7 +720,7 @@ order = ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]   # keyless ones work 
 languages = ["en"]                     # default; each user's own languages (web app) are fetched too; sidecar files and embedded tracks (ffprobe) count as present
 # sdh = false                          # also fetch hearing-impaired (SDH) subtitles; each user can pick their own in the web app
 [enrich.subtitles.subdl]  api_key = "…"          # free key at subdl.com
-# [enrich.subtitles.opensubtitles]  api_key = "…"  user = "…"  pass = "…"   # ~20 downloads/day free
+# [enrich.subtitles.opensubtitles]  api_key = "…"   # 5 downloads/day free
 
 [enrich.trickplay]                     # seek-preview sheets for the web player; one keyframe-only ffmpeg pass per file
 enabled = true                         # off by default; ~1 MB and a minute or two of one core per 4K feature
