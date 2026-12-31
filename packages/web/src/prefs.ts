@@ -59,7 +59,7 @@ export type Prefs = {
   theme: Theme;
   player?: string;
   customPlayer?: string;
-  // Leaving the player keeps it going in a corner (default); off, leaving stops it, TV included.
+  // Leaving the player keeps it going in a corner; off (default), leaving stops it, TV included.
   miniPlayer?: boolean;
   // Switching tabs pops the player out into a floating window (default off).
   autoPip?: boolean;

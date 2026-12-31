@@ -137,7 +137,7 @@ export const App = () => {
         {header}
 
         {/* A page over the library has its own main, which the skip link must reach. */}
-        <main id={page ? undefined : "main"} className="mx-auto max-w-page px-4 py-5 sm:px-6 lg:px-14" tabIndex={-1}>
+        <main id={page ? undefined : "main"} className="px-4 py-5 sm:px-6 lg:px-14" tabIndex={-1}>
           <p className="sr-only" role="status" aria-live="polite">
             {badge.label}
           </p>

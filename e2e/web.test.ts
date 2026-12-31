@@ -1113,9 +1113,10 @@ test("player mounts and streams the file; nothing trips the page's CSP", async (
   expect(cspViolations).toEqual([]);
 });
 
-test("mini player: closing the player keeps it going in the corner, unless the setting is off", async () => {
+test("mini player: closing the player stops it, unless the setting keeps it going in the corner", async () => {
   const titleUrl = `${d.url}/title/${MOVIE.imdb_id}`;
   const corner = page.getByRole("region", { name: "Mini player" });
+  await page.evaluate(() => localStorage.setItem("skoop.prefs", JSON.stringify({ miniPlayer: true })));
   await page.goto(`${titleUrl}/play/movie`);
   await page.locator("video").waitFor({ state: "attached", timeout: 10_000 });
   await page.getByRole("button", { name: "Close player" }).click();
@@ -1124,13 +1125,12 @@ test("mini player: closing the player keeps it going in the corner, unless the s
   await corner.getByRole("button", { name: "Close mini player" }).click();
   await page.locator("video").waitFor({ state: "detached", timeout: 10_000 });
 
-  await page.evaluate(() => localStorage.setItem("skoop.prefs", JSON.stringify({ miniPlayer: false })));
+  await page.evaluate(() => localStorage.removeItem("skoop.prefs"));
   await page.goto(`${titleUrl}/play/movie`);
   await page.locator("video").waitFor({ state: "attached", timeout: 10_000 });
   await page.getByRole("button", { name: "Close player" }).click();
   await page.waitForURL(titleUrl);
   await page.locator("video").waitFor({ state: "detached", timeout: 10_000 });
-  await page.evaluate(() => localStorage.removeItem("skoop.prefs"));
 });
 
 test("desktop: mpv plays the file, closing the player stops it, and Settings offers neither corner nor pop-out", async () => {

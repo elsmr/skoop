@@ -462,7 +462,8 @@ html:has([data-mpv]) #root > :not(:has([data-mpv])) {
   display: none;
 }
 .title-row > li {
-  flex: 0 0 calc((100% - 4 * var(--card-gap)) / 5);
+  /* Five to a page, until that makes them bigger than a wide window needs: then more of them. */
+  flex: 0 0 min((100% - 4 * var(--card-gap)) / 5, --spacing(72));
   min-width: 0;
   scroll-snap-align: start;
 }

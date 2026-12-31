@@ -80,7 +80,7 @@ export const LibraryHeader = ({
       data-scrolled={scrolled || undefined}
       className="sticky top-0 z-(--z-header) transition-[background-color,box-shadow] duration-(--duration-slow) data-scrolled:glass-header"
     >
-      <div className="mx-auto grid h-(--header-h-compact) max-w-page grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 sm:h-(--header-h) sm:px-6 lg:px-14 macos:ps-(--toolbar-inset)">
+      <div className="grid h-(--header-h-compact) grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 sm:h-(--header-h) sm:px-6 lg:px-14 macos:ps-(--toolbar-inset)">
         <div className="text-[length:--spacing(6)] text-primary">
           <Link
             href={HOME}
@@ -92,7 +92,7 @@ export const LibraryHeader = ({
           </Link>
         </div>
         <nav aria-label={msg.library()} className="flex items-center gap-1">
-          <Tip label={msg.search_your_library()} keys={["Meta+k"]} side="bottom">
+          <Tip label={msg.search_your_library()} keys={["Meta+k", "Control+k"]} side="bottom">
             <button
               type="button"
               onClick={onSearch}
@@ -144,7 +144,7 @@ export const LibraryHeader = ({
                 <Indicator
                   count={alerts || running}
                   tone={alerts > 0 ? "destructive" : "primary"}
-                  className="absolute top-1 right-0.5"
+                  className="absolute -top-0.5 -right-0.5"
                 />
               </IconButton>
             </Tip>
