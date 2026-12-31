@@ -821,6 +821,7 @@ export const media = (
       if (failed)
         void new Response(proc.stderr)
           .text()
+          .catch(() => "")
           .then((e) => log.warn(`${name} failed`, { scope: SCOPE, pid: proc.pid, code, ms, stderr: e.trim() }));
       else log.debug("spawn.exit", { scope: SCOPE, pid: proc.pid, code, ms, killed: proc.killed });
     });
