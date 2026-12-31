@@ -23,9 +23,6 @@ import {
   Locked,
   Select,
   Skeleton,
-  Sortable,
-  SortableItem,
-  SortableMove,
   Spinner,
   StatusIcon,
   Switch,
@@ -603,70 +600,6 @@ export const Setting = ({
     </div>
   );
 };
-
-// Some of `all`, in the order they are asked; the ones left out are not used.
-export const OrderSetting = ({
-  k,
-  label,
-  hint,
-  all,
-}: {
-  k: string;
-  label: string;
-  hint?: string;
-  all: Record<string, string>;
-}) => (
-  <Setting k={k} label={label} hint={hint} as="own">
-    {({ value, set, locked }) => {
-      const on = texts(value).filter((x) => Object.hasOwn(all, x));
-      const row = (x: string, moves?: ReactNode) => (
-        <>
-          <span className={moves ? "flex-1" : "flex-1 text-muted-foreground"}>{all[x]}</span>
-          {moves}
-          <Switch
-            label={msg.setting_use({ name: all[x] ?? x })}
-            checked={on.includes(x)}
-            onChange={(use) => set(use ? [...on, x] : on.filter((o) => o !== x))}
-          />
-        </>
-      );
-      if (locked) return <p className="text-body text-muted-foreground">{on.map((x) => all[x]).join(", ")}</p>;
-      return (
-        <>
-          <Sortable
-            label={label}
-            values={on}
-            onValuesChange={set}
-            announce={(x, position, count) => msg.rating_position({ name: all[x] ?? x, position, count })}
-          >
-            {(x) => (
-              <SortableItem value={x}>
-                {row(
-                  x,
-                  <>
-                    <SortableMove direction="back" label={msg.rating_move_up({ name: all[x] ?? x })} />
-                    <SortableMove direction="forward" label={msg.rating_move_down({ name: all[x] ?? x })} />
-                  </>,
-                )}
-              </SortableItem>
-            )}
-          </Sortable>
-          {on.length < Object.keys(all).length && (
-            <ul className="mt-1 flex flex-col gap-1">
-              {Object.keys(all)
-                .filter((x) => !on.includes(x))
-                .map((x) => (
-                  <li key={x} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-body">
-                    {row(x)}
-                  </li>
-                ))}
-            </ul>
-          )}
-        </>
-      );
-    }}
-  </Setting>
-);
 
 export const Away = ({ href, children }: { href: string; children: string }) => (
   <a href={href} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">

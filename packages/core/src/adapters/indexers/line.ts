@@ -21,9 +21,11 @@ export type Line = {
   enabled?: boolean;
   // `complete`: spelled out by its fragment, to be saved whether or not it answers now.
   // `known`: a Torznab URL, which has one shape. `found`: a search URL whose answer has to be looked at.
+  // `unsearched`: nothing in it is a search, so `urls` are the guesses to try.
 } & (
   | { state: "complete" | "known"; spec: IndexerSpec }
   | { state: "found"; url: string; word: string; options: Options }
+  | { state: "unsearched"; urls: string[]; word: string; options: Options }
 );
 
 const DEFAULT_KINDS = "movie,series";
@@ -80,6 +82,13 @@ const slottedIn = (text: string, places: RegExp[]): { url: string; word: string 
       : [];
   });
   return found;
+};
+
+// Only these: an empty `quality=` filled with the probe word would look like a search that works.
+const GUESSES = ["q", "query", "search"];
+const guesses = (url: string) => {
+  const joint = !url.includes("?") ? "?" : /[?&]$/.test(url) ? "" : "&";
+  return GUESSES.filter((k) => param(url, k) === undefined).map((k) => `${url}${joint}${k}={query}`);
 };
 
 // The URL with {query} where its search word is, and that word: it had results for whoever copied it.
@@ -173,9 +182,7 @@ export const parseLine = (line: string): R<Line> => {
   if (!slot)
     return torznab || prowlarr
       ? err(invalid("a Torznab address needs its API key: …/api?apikey=…", "indexer_needs_key"))
-      : err(
-          invalid(`no search in this address: search the site for ${PROBE} and copy that address`, "indexer_no_query"),
-        );
+      : ok({ ...about, state: "unsearched", urls: guesses(url), word: PROBE, options });
   return ok({ ...about, state: "found", ...slot, options });
 };
 

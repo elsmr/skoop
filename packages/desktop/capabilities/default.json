@@ -21,6 +21,7 @@
     "core:window:allow-minimize",
     "core:window:allow-close",
     "allow-own-title-bar",
-    "allow-app-menu"
+    "allow-app-menu",
+    "allow-open-logs"
   ]
 }

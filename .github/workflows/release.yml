@@ -219,10 +219,11 @@ jobs:
           key: deps-${{ matrix.target }}-${{ hashFiles('packages/desktop/deps.sh') }}
       - if: runner.os == 'macOS'
         run: brew install meson ninja pkgconf nasm
+      # appindicator: Tauri's CLI wants it for the tray on Linux, also when it bundles for Windows.
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update && sudo apt-get install -y build-essential cmake meson ninja-build nasm clang pkg-config mingw-w64 \
-            lld llvm nsis osslsigncode
+            lld llvm nsis osslsigncode libayatana-appindicator3-dev
           cargo install --locked cargo-xwin
       - name: stamp version
         run: bun -e 'const p="package.json",j=await Bun.file(p).json();j.version=process.argv[1];await Bun.write(p,JSON.stringify(j,null,2)+"\n")' "${{ needs.version.outputs.desktop }}"

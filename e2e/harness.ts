@@ -279,7 +279,7 @@ const json = (body: unknown) => Response.json(body);
 const SERVICES: Record<string, unknown> = {
   "3/configuration": {},
   "": { Response: "True" },
-  "imdb/any/tt0111161": {
+  "imdb/movie/tt0111161": {
     id: 1,
     imdb_id: "tt0111161",
     title: "Fake",
@@ -316,6 +316,8 @@ export const fakes = () => {
         /Token="([^"]*)"/.exec(req.headers.get("authorization") ?? "")?.[1];
       // What each service that wants a key says to a wrong one, and to any other when it is only tried.
       if (key === "wrong") return new Response("no", { status: 401 });
+      if (head === "imdb" && rest[0] !== "movie" && rest[0] !== "show")
+        return Response.json({ error: "Invalid media_type. Must be movie or show." }, { status: 400 });
       const tried = SERVICES[segs.join("/")];
       if (tried && key !== undefined) return json(tried);
       // The browser comes here directly, the daemon through the rewrite.

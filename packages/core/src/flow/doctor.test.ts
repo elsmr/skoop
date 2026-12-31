@@ -54,7 +54,7 @@ test("an MDBList key saved in the app checks out and fills in scores", async () 
     Object.assign(
       async (input: string | URL | Request) =>
         (input instanceof Request ? input.url : String(input)).startsWith(
-          "https://api.mdblist.com/imdb/any/tt0111161/?apikey=k%2B1",
+          "https://api.mdblist.com/imdb/movie/tt0111161/?apikey=k%2B1",
         )
           ? Response.json(media)
           : new Response("no", { status: 404 }),

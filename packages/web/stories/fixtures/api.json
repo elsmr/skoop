@@ -1882,11 +1882,11 @@
     "/api/settings/quality": {
       "default": { "name": "hd", "source": "config" },
       "profiles": [
+        { "id": "compact", "label": "Compact 1080p, x265", "source": "builtin", "builtin": true },
         { "id": "uhd", "label": "4K, HDR preferred", "source": "builtin", "builtin": true },
         { "id": "uhd-sdr", "label": "4K, SDR only", "source": "builtin", "builtin": true },
         { "id": "uhd-compact", "label": "Compact 4K, x265", "source": "builtin", "builtin": true },
         { "id": "hd", "label": "1080p", "source": "builtin", "builtin": true },
-        { "id": "compact", "label": "Compact 1080p, x265", "source": "builtin", "builtin": true },
         { "id": "720p", "label": "720p", "source": "builtin", "builtin": true }
       ],
       "over": []

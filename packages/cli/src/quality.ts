@@ -1,4 +1,4 @@
-import type { MediaItem } from "@skoop/contract";
+import { DEFAULT_PROFILE, type MediaItem } from "@skoop/contract";
 import { BUILTIN, effectiveQuality, namedProfile, paths, type Profile, replaceFile } from "@skoop/core";
 import { resolveTitle } from "./title";
 import { type Command, type Ctx, EXIT, pipelineOf, print, usage } from "./main";
@@ -28,7 +28,7 @@ const namesOf = (ctx: Ctx) => [...new Set([...Object.keys(BUILTIN), ...Object.ke
 const listProfiles = (ctx: Ctx): number => {
   const { quality: q, profiles } = effective(ctx);
   const names = namesOf(ctx);
-  const active = q.profile ?? "uhd";
+  const active = q.profile ?? DEFAULT_PROFILE;
   print(ctx.json, { active, profiles: names, titles: ctx.config.titles }, () =>
     [
       ...names.map(

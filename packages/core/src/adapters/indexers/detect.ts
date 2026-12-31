@@ -1,7 +1,8 @@
 // Finds out how a site answers a search: JSON or RSS, and which of its fields hold what, by what
 // they are called and by what their values look like.
-import type { IndexerSpec, Release } from "@skoop/contract";
-import { fail, type Failure, lift, ok, okAsync, parseJson, type RA } from "@skoop/std/result";
+import { type IndexerSpec, invalid, type Release } from "@skoop/contract";
+import { errAsync, fail, type Failure, lift, ok, okAsync, parseJson, type RA } from "@skoop/std/result";
+import { statusOf } from "../http";
 import { rssItems } from "../rss";
 import { ask, seedersIn } from "./answer";
 import { fill, isObject, releasesIn, str } from "./custom";
@@ -186,7 +187,7 @@ const problem = (code: string, message: string, params: Failure["params"] = {}):
 
 export const detect = (
   name: string,
-  { url, word, options }: { url: string; word: string; options: Options },
+  { url, word, options, retries = 2 }: { url: string; word: string; options: Options; retries?: number },
 ): RA<Detected> => {
   const specOf = (format: "json" | "rss", fields: Options) => ({
     kind: "custom" as const,
@@ -216,7 +217,7 @@ export const detect = (
   });
   return ask(name, fill({ url, cat: options.cat }, word, options.kinds?.[0] ?? "movie"), {
     timeoutMs: 20000,
-    retries: 2,
+    retries,
     headers: { Accept: "application/json, application/rss+xml;q=0.9, application/xml;q=0.8, */*;q=0.5" },
   }).andThen((body): RA<Detected> => {
     if (/<(rss|rdf:RDF)\b/i.test(body.slice(0, 2000))) {
@@ -232,5 +233,38 @@ export const detect = (
         const { items, fields } = found;
         return lift(judged(specOf("json", { ...fields, items }), body, fields.title !== undefined && located(fields)));
       });
+  });
+};
+
+// ---- an address without a search -------------------------------------------
+
+const NONSENSE = "zqxjkvwpb";
+
+// The site is there and lets us in, so another parameter may do better.
+const onlyThisOne = (f: Failure) =>
+  f.code !== "indexer_unreachable" && [undefined, 400, 404, 422].includes(statusOf(f));
+
+// The first of `urls` that searches. A site that ignores a parameter answers with its latest list, so
+// the titles have to hold the word, and a nonsense word must not bring the same ones.
+export const guess = (
+  name: string,
+  { urls: [url, ...urls], word, options }: { urls: string[]; word: string; options: Options },
+): RA<Detected> => {
+  if (url === undefined)
+    return errAsync(
+      invalid(`no search in this address: search the site for ${word} and copy that address`, "indexer_no_query"),
+    );
+  const next = () => guess(name, { urls, word, options });
+  const answer = (to: string) =>
+    detect(name, { url, word: to, options, retries: 1 }).orElse((f): RA<Detected> =>
+      onlyThisOne(f) ? okAsync({ releases: [] }) : errAsync(f),
+    );
+  return answer(word).andThen((found): RA<Detected> => {
+    const titles = found.releases.map((r) => r.title);
+    const holding = titles.filter((t) => t.toLowerCase().includes(word.toLowerCase()));
+    if (!holding.length || holding.length * 2 < titles.length) return next();
+    return answer(NONSENSE).andThen(({ releases }) =>
+      releases.some((r) => titles.includes(r.title)) ? next() : okAsync(found),
+    );
   });
 };

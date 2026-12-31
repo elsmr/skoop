@@ -114,7 +114,7 @@
       "properties": {
         "profile": {
           "type": "string",
-          "description": "Default quality profile. Built in: uhd (the default), uhd-sdr, uhd-compact, hd, compact and 720p; or one from [quality.profiles]."
+          "description": "Default quality profile; compact when left out. Built in: compact, uhd, uhd-sdr, uhd-compact, hd and 720p; or one from [quality.profiles]."
         },
         "profiles": {
           "type": "object",
@@ -130,7 +130,7 @@
               },
               "base": {
                 "type": "string",
-                "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
+                "description": "Profile this one starts from: compact, uhd, uhd-sdr, uhd-compact, hd, 720p, or another of yours. Without it, a profile named like a built-in one starts from that, any other from uhd."
               },
               "resolutions": {
                 "type": "array",
@@ -248,7 +248,7 @@
         },
         "base": {
           "type": "string",
-          "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
+          "description": "Profile this one starts from: compact, uhd, uhd-sdr, uhd-compact, hd, 720p, or another of yours. Without it, a profile named like a built-in one starts from that, any other from uhd."
         },
         "resolutions": {
           "type": "array",
@@ -362,7 +362,7 @@
             },
             "base": {
               "type": "string",
-              "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
+              "description": "Profile this one starts from: compact, uhd, uhd-sdr, uhd-compact, hd, 720p, or another of yours. Without it, a profile named like a built-in one starts from that, any other from uhd."
             },
             "resolutions": {
               "type": "array",
@@ -482,7 +482,7 @@
             },
             "base": {
               "type": "string",
-              "description": "Profile this one starts from: uhd (default), uhd-sdr, uhd-compact, hd, compact, 720p, or another of yours. Without it, a profile named like a built-in one starts from that."
+              "description": "Profile this one starts from: compact, uhd, uhd-sdr, uhd-compact, hd, 720p, or another of yours. Without it, a profile named like a built-in one starts from that, any other from uhd."
             },
             "resolutions": {
               "type": "array",

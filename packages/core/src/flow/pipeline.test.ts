@@ -191,6 +191,8 @@ const world = async (
     test: () => Promise.resolve({ name: "fake", ok: true }),
   };
   const file = {
+    // The one that takes every release listed here.
+    quality: { profile: "uhd" },
     library: {
       movies: mkdtempSync(join(tmpdir(), "skoop-movies-")),
       series: o.series ?? mkdtempSync(join(tmpdir(), "skoop-series-")),
