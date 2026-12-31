@@ -1,8 +1,8 @@
 import { realpathSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { hookUrl, localUrl } from "@skoop/core";
+import { join } from "node:path";
+import { hookUrl, localUrl, replaceFile } from "@skoop/core";
 import { Health } from "@skoop/contract";
 import * as v from "valibot";
 import { CLAIM_MSG, claimBanner } from "./claim";
@@ -194,8 +194,7 @@ export const installService = (ctx: Ctx, print: boolean): RA<number> =>
             ? errAsync(fail("service", "inside a container: make `skoop daemon` the entrypoint instead"))
             : okAsync(undefined),
         )
-        .andThen(() => attemptAsync("service", mkdir(dirname(unit.file), { recursive: true })))
-        .andThen(() => attemptAsync("service", Bun.write(unit.file, unit.body)))
+        .andThen(() => attemptAsync("service", replaceFile(unit.file, unit.body)))
         .andThen(() => runAll(unit.install))
         .andThen(() => fromSafe(new Promise<void>((r) => setTimeout(r, 1500))))
         .andThen(() => health(ctx))

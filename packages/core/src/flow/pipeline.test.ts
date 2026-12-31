@@ -16,7 +16,7 @@ import {
 } from "../db";
 import type { Download, Downloader, Enricher, Episode, Follow, MediaItem, Metadata, Torrent } from "@skoop/contract";
 import type { Strategy } from "../plan/import";
-import { unwrap } from "../test";
+import { hold, unwrap } from "../test";
 import { freeBytes } from "../plan/disk";
 import { keyframesPath, readKeyframes } from "../plan/keyframes";
 import { placeDownloads, PLAYBACK_KEY, putSetting } from "../db/settings";
@@ -887,7 +887,8 @@ test("inflight: staged subtitles go with a dropped download, and a provider answ
   const staging = first.stageSubtitles("http://loopback/film", first.open);
   await asked.promise;
   const root = join(w.staging, "fake", "FILM");
-  expect(existsSync(root)).toBe(true);
+  // The torrent's own is staged at the same time; one written after the drop goes once staging ends.
+  while (!existsSync(join(root, film, own))) await Bun.sleep(5);
   unwrap(await w.pl.abandon(d, false));
   expect(existsSync(root)).toBe(false);
   answer.resolve(undefined);
@@ -985,3 +986,23 @@ test("an imported download its client no longer holds is done, not failed", asyn
   expect(w.state(d)).toBe("done");
   expect(w.events(d).at(-1)).toMatchObject({ type: "download.done" });
 });
+
+test.skipIf(process.platform !== "win32")(
+  "an episode played elsewhere for a moment is deleted after; for long, it stays and the caller hears why",
+  async () => {
+    const w = await packWorld();
+    w.arrive(1, "one!");
+    w.arrive(2, "two!");
+    w.torrent([4, 4]);
+    unwrap(await w.pl.processAll());
+    const [first = "", second = ""] = w.download()?.paths ?? [];
+    await hold(first, 300, { read: true });
+    expect(await w.pl.deleteEpisode(SHOW, "S01E01")).toBeOk();
+    expect(existsSync(first)).toBe(false);
+    const release = await hold(second, 60_000, { read: true });
+    expect(await w.pl.deleteEpisode(SHOW, "S01E02")).toBeErr();
+    expect(existsSync(second)).toBe(true);
+    await release();
+  },
+  20_000,
+);

@@ -1,5 +1,6 @@
 import { chmod, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { patient, replaceFile } from "../../files";
 import * as v from "valibot";
 import { log } from "../../log";
 import {
@@ -197,7 +198,9 @@ export const transmission = (cfg: Cfg): Downloader => {
         .then(() => chmod(scriptDir(dir), 0o755))
         .then(() =>
           Promise.all(
-            EVENTS.map((ev) => Bun.write(scriptFor(dir, ev), body(ev)).then(() => chmod(scriptFor(dir, ev), 0o755))),
+            EVENTS.map((ev) =>
+              replaceFile(scriptFor(dir, ev), body(ev), 0o755).then(() => chmod(scriptFor(dir, ev), 0o755)),
+            ),
           ),
         );
     // Executable by others: the client's user is not us.
@@ -219,7 +222,7 @@ export const transmission = (cfg: Cfg): Downloader => {
           fire("session-set", off).andThen(() =>
             attemptAsync(
               "hook",
-              Promise.all(EVENTS.map((ev) => rm(scriptFor(s["download-dir"], ev), { force: true }))),
+              Promise.all(EVENTS.map((ev) => patient(() => rm(scriptFor(s["download-dir"], ev), { force: true })))),
             ).map(() => undefined),
           ),
         ),

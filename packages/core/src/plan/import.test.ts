@@ -1,11 +1,14 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
 import { chmod, mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MediaItem } from "@skoop/contract";
 import { applyPlan, planImport, videosOf } from "./import";
 import { templatesFrom } from "../vocabulary/naming";
-import { posix } from "../test";
+import { hold, posix } from "../test";
+
+afterEach(() => mock.restore());
 
 const templates = templatesFrom({ preset: "jellyfin" });
 const movies = { root: "/lib/Movies", templates };
@@ -202,3 +205,68 @@ test("applyPlan: a truncated destination is finished from where it stopped, not 
   expect(Buffer.compare(await Bun.file(dst).bytes(), bytes)).toBe(0);
   expect(await Bun.file(src).exists()).toBe(false);
 });
+
+const one = async () => {
+  const root = await mkdtemp(join(tmpdir(), "skoop-"));
+  const src = join(root, "dl", "a.mkv");
+  const dst = join(root, "lib", "A (2000)", "A (2000).mkv");
+  const bytes = crypto.getRandomValues(new Uint8Array(300_000));
+  await Bun.write(src, bytes);
+  const place = (strategy: "copy" | "move") =>
+    applyPlan(strategy, { moves: [{ src, dst }], skipped: [] }, [join(root, "lib")]);
+  return { src, dst, bytes, place, beside: () => readdir(join(root, "lib", "A (2000)")) };
+};
+
+test("applyPlan copy: what a killed run left, whole in size or not, is made good and never stands for the film", async () => {
+  const { dst, bytes, place, beside } = await one();
+  // Windows sizes a copy first and fills it after.
+  for (const left of [new Uint8Array(300_000), new Uint8Array(0), bytes.subarray(0, 200_000), bytes]) {
+    await Bun.write(`${dst}.part`, left);
+    expect(await place("copy")).toBeOk([expect.objectContaining({ strategy: "copy" })]);
+    expect(Buffer.compare(await Bun.file(dst).bytes(), bytes)).toBe(0);
+    expect(await beside()).toEqual(["A (2000).mkv"]);
+    await Bun.file(dst).delete();
+  }
+});
+
+test("applyPlan copy: until it is whole, a copy is not there under its final name", async () => {
+  const { src, dst, place } = await one();
+  const seen: boolean[] = [];
+  const real = fs.rename;
+  spyOn(fs, "rename").mockImplementation(async (from, to) => {
+    seen.push(await Bun.file(dst).exists());
+    return real(from, to);
+  });
+  expect(await place("copy")).toBeOk();
+  expect(seen).toEqual([false]);
+  expect(await Bun.file(src).exists()).toBe(true);
+});
+
+test("applyPlan move: a file of the user's that cannot be looked at is not replaced", async () => {
+  const { src, dst, place } = await one();
+  await Bun.write(dst, "the user's");
+  spyOn(fs, "stat").mockImplementation((): Promise<never> =>
+    Promise.reject(Object.assign(new Error("EIO: i/o error, stat"), { code: "EIO" })),
+  );
+  const r = await place("move");
+  mock.restore();
+  expect(r).toBeErr();
+  expect(await Bun.file(dst).text()).toBe("the user's");
+  expect(await Bun.file(src).exists()).toBe(true);
+});
+
+test.skipIf(process.platform !== "win32")(
+  "applyPlan move: a download held for a moment is moved after; one held for long stays where it is",
+  async () => {
+    const { src, dst, bytes, place } = await one();
+    const release = await hold(src, 60_000, { read: true });
+    expect(await place("move")).toBeErr();
+    expect(Buffer.compare(await Bun.file(src).bytes(), bytes)).toBe(0);
+    expect(await Bun.file(dst).exists()).toBe(false);
+    await release();
+    await hold(src, 300, { read: true });
+    expect(await place("move")).toBeOk([expect.objectContaining({ strategy: "move" })]);
+    expect(Buffer.compare(await Bun.file(dst).bytes(), bytes)).toBe(0);
+  },
+  20_000,
+);

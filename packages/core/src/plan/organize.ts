@@ -1,13 +1,25 @@
-import { readdir, rm } from "node:fs/promises";
+import { readdir, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
+import { patient } from "../files";
 import { log } from "../log";
 import type { Kind, MediaItem, MetadataService } from "@skoop/contract";
-import { type Applied, applyPlan, type Move, planImport, relation, type Strategy } from "./import";
-import { imdbTag, walk } from "./library";
+import { type Applied, applyPlan, exists, type Move, planImport, relation, type Strategy } from "./import";
+import { imdbTag, walk, walkAll } from "./library";
 import { pickConfident, rankMatches } from "../vocabulary/match";
 import type { Templates } from "../vocabulary/naming";
 import { parseRelease, isVideo, isSubtitle } from "../vocabulary/parse";
-import { attemptAsync, fromSafe, okAsync, pool, present, type RA, settle, traverse } from "@skoop/std/result";
+import {
+  attemptAsync,
+  errAsync,
+  fromSafe,
+  okAsync,
+  pool,
+  present,
+  type RA,
+  ResultAsync,
+  settle,
+  traverse,
+} from "@skoop/std/result";
 
 // One unit of organizing: a top-level entry in a library root (a release
 // folder or a loose file) with the media files under it. It is organized
@@ -197,10 +209,14 @@ export const sweep = (entry: Entry, applied: Applied[]): RA<boolean> =>
     .orElse(() => okAsync(false))
     .andThen((isDir) => {
       if (!isDir || applied.some((a) => a.strategy === "exists")) return okAsync(false);
-      return walk(entry.path).andThen((left) =>
-        left.some(isMedia) ? okAsync(false) : fs(rm(entry.path, { recursive: true, force: true })).map(() => true),
+      return walkAll(entry.path).andThen((left) =>
+        left.some(isMedia)
+          ? okAsync(false)
+          : fs(patient(() => rm(entry.path, { recursive: true, force: true }))).map(() => true),
       );
-    });
+    })
+    // What was moved is moved, whether or not its old folder would go.
+    .orElse((f) => (applied.length > 0 ? (log.failure(f), okAsync(false)) : errAsync(f)));
 
 export type Outcome = { proposal: Proposal; applied: Applied[]; swept: boolean; failure?: string };
 
@@ -215,8 +231,20 @@ export const placed = (o: Outcome) => o.applied.filter((a) => a.strategy !== "ex
 export type ApplyProgress = (done: number, total: number, p: Proposal, failure?: string) => void;
 
 // A resolved conflict is the user's explicit call: "library" drops this copy,
-// "this" makes room so the move goes through as a normal placement.
+// "this" makes room so the move goes through as a normal placement. The
+// library's copy only stands aside for it, until `settleAside`.
 type Resolved = { moves: Move[]; dropped: Applied[] };
+const aside = (path: string) => `${path}.replaced`;
+
+// The library's copy goes once its replacement is there, and comes back when it is not.
+const settleAside = (p: Proposal): RA<void> =>
+  traverse(
+    p.resolutions.filter((r) => r.keep === "this"),
+    ({ move: { dst } }) =>
+      ResultAsync.combine([exists(dst), exists(aside(dst))]).andThen(([replacement, held]) =>
+        held ? fs(patient(() => (replacement ? rm(aside(dst)) : rename(aside(dst), dst)))) : okAsync(undefined),
+      ),
+  ).map(() => undefined);
 
 const resolve = (p: Proposal): RA<Resolved> =>
   p.resolutions.reduce<RA<Resolved>>(
@@ -224,9 +252,12 @@ const resolve = (p: Proposal): RA<Resolved> =>
       acc.andThen(({ moves, dropped }): RA<Resolved> => {
         if (keep === "library") {
           const gone: Applied = { ...move, strategy: "dropped" };
-          return fs(Bun.file(move.src).delete()).map(() => ({ moves, dropped: [...dropped, gone] }));
+          // Not when the library's copy went meanwhile: this one is then the last.
+          return fs(stat(move.dst))
+            .andThen(() => fs(patient(() => rm(move.src))))
+            .map(() => ({ moves, dropped: [...dropped, gone] }));
         }
-        return fs(Bun.file(move.dst).delete()).map(() => ({ moves: [...moves, move], dropped }));
+        return fs(patient(() => rename(move.dst, aside(move.dst)))).map(() => ({ moves: [...moves, move], dropped }));
       }),
     okAsync({ moves: p.moves, dropped: [] }),
   );
@@ -242,6 +273,16 @@ export const apply = (strategy: Strategy, proposals: Proposal[], onProgress: App
           ...dropped,
           ...applied.map((a): Applied => (replaced.has(a.src) ? { ...a, strategy: "replaced" } : a)),
         ]),
+      )
+      .andThen((applied) =>
+        settleAside(proposal)
+          .orElse((f) => okAsync(log.failure(f)))
+          .map(() => applied),
+      )
+      .orElse((f) =>
+        settleAside(proposal)
+          .orElse((g) => okAsync(log.failure(g, "error")))
+          .andThen(() => errAsync(f)),
       )
       .andThen((applied) => sweep(proposal.entry, applied).map((swept) => ({ proposal, applied, swept })))
       .orElse((f) => {

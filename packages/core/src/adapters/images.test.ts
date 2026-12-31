@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ImdbId, MediaItem } from "@skoop/contract";
 import { BACKDROPS, CACHE, images, POSTERS, THUMBS } from "./images";
-import "../test";
+import { hold } from "../test";
 
 afterEach(() => mock.restore());
 
@@ -146,6 +146,21 @@ test.skipIf(!ffmpeg)("store: a file another program holds for a moment is still 
   expect(it.poster).toBeDefined();
   expect(await names(d, POSTERS)).toContain(`${it.poster}.jpg`);
 });
+
+test.skipIf(!ffmpeg || process.platform !== "win32")(
+  "store: a poster open elsewhere for a moment is replaced after",
+  async () => {
+    const d = await dir();
+    serveUpstream();
+    const s = store(d);
+    const it = (await s.store(item(URL_)))._unsafeUnwrap();
+    await rm(join(d, POSTERS, `${it.poster}.avif`));
+    await hold(join(d, POSTERS, `${it.poster}.jpg`), 700, { read: true });
+    expect(await s.store(item(URL_), it)).toBeOk(it);
+    expect(await s.complete(it)).toBe(true);
+    expect((await names(d, POSTERS)).filter((n) => n.endsWith(".tmp"))).toEqual([]);
+  },
+);
 
 test.skipIf(!ffmpeg)("a temp file that cannot be deleted costs the image, not the process", async () => {
   const d = await dir();

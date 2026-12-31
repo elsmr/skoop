@@ -1,5 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { basename, dirname } from "node:path";
+import { replaceFile } from "../../files";
 import * as v from "valibot";
 import {
   decodeSubtitle,
@@ -106,7 +107,7 @@ export const subtitlesEnricher = (cfg: SubtitlesConfig, providers: SubtitleProvi
     });
     return firstDownload(providers, ranked).andThen((got) =>
       got
-        ? fs(Bun.write(subtitlePath(t.path, want), got.text)).map(
+        ? fs(replaceFile(subtitlePath(t.path, want), got.text)).map(
             () => `${label(want)}:${got.hit.provider}${got.hit.hashMatch ? ":hash" : ""}`,
           )
         : okAsync(undefined),

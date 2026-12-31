@@ -4,7 +4,7 @@ import { isImdbId, type Kind, type MediaItem, type LibraryEntry } from "@skoop/c
 import { inSpan } from "../telemetry";
 import { parseRelease, isVideo, isSubtitle } from "../vocabulary/parse";
 import { tagOf } from "./subtitles";
-import { attemptAsync, fail, fromSafe, okAsync, type RA, ResultAsync } from "@skoop/std/result";
+import { attemptAsync, fail, fromSafe, okAsync, traverse, type RA, ResultAsync } from "@skoop/std/result";
 
 // Disk is the only source of truth for what the library holds: the
 // `[imdbid-…]` tag on a folder says what it is, the file names say which
@@ -45,6 +45,14 @@ export const walk = (dir: string): RA<string[]> =>
           ),
         ),
       ),
+    )
+    .map((nested) => nested.flat());
+
+// As `walk`, for whoever deletes by the answer: a folder that cannot be read is a failure, not empty.
+export const walkAll = (dir: string): RA<string[]> =>
+  attemptAsync("library", readdir(dir, { withFileTypes: true }))
+    .andThen((entries) =>
+      traverse(entries, (e) => (e.isDirectory() ? walkAll(join(dir, e.name)) : okAsync([join(dir, e.name)]))),
     )
     .map((nested) => nested.flat());
 
