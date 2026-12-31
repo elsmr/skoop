@@ -30,7 +30,7 @@ export { type Accel, type Detected, hwaccel } from "./hwaccel";
 export { ffprobeCheck } from "./probe";
 export { toCheck } from "./check";
 export { resultCheck } from "./indexers/answer";
-export { detect } from "./indexers/detect";
+export { detect, guess } from "./indexers/detect";
 export { type Line, lineOf, named, nameFor, parseLine } from "./indexers/line";
 export { subtitleProviders } from "./subtitles";
 
