@@ -1,5 +1,7 @@
 import { attempt, attemptAsync, parseJson, errAsync, fail } from "@skoop/std/result";
 import type { Grant } from "@skoop/contract";
+import { shell } from "@/player/native";
+import { hasOthers, servers } from "@/settings/Server";
 
 // The OAuth client side of the app: authorization code + PKCE against the
 // daemon. From this page the token endpoint answers with httpOnly cookies
@@ -278,7 +280,11 @@ export const logout = async () => {
   clearTimeout(state.timer);
   state.media = undefined;
   remember(undefined);
+  // The desktop app is signed out of this server only: with others, it shows its list. Asked
+  // first, as once signed out any refused request sends this page to its login.
+  const others = await servers().map(hasOthers).unwrapOr(false);
   // Revokes the refresh token and clears every cookie, including the login session.
   await attemptAsync("auth", fetch("/oauth/logout", { method: "POST" }));
+  if (others && (await shell("switch_server")).isOk()) return;
   location.assign(LOGIN);
 };
