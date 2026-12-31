@@ -431,6 +431,11 @@
       .link:hover {
         color: var(--foreground);
       }
+      .links {
+        display: flex;
+        justify-content: center;
+        gap: 24px;
+      }
       .forget,
       .switch {
         flex: none;
@@ -472,7 +477,9 @@
       form:not([data-view="first"]) .first,
       form:not([data-view="list"]) .list,
       form:not([data-view="add"]) .add,
-      form[data-view="list"] :is(fieldset, .primary) {
+      form:not([data-view="lost"]) .lost,
+      form:is([data-view="list"], [data-view="lost"]) :is(fieldset, #go),
+      form[data-view="lost"] #error {
         display: none;
       }
       [data-view="add"] #remote {
@@ -574,6 +581,7 @@
           >
           <h1 class="list">Your servers</h1>
           <h1 class="add">Add a server</h1>
+          <h1 id="lost" class="lost" role="alert"></h1>
         </header>
         <ul id="known" class="list"></ul>
         <button id="add" type="button" class="list link">Add a server</button>
@@ -604,8 +612,8 @@
                   <span class="pop" id="here-help">
                     <div>
                       <p>
-                        Skoop only runs while this computer is on. When it is off, nothing downloads and devices you
-                        allowed to connect can't reach it.
+                        Skoop only runs while this computer is on. When it is off, nothing downloads and other devices
+                        can't reach it.
                       </p>
                       <p>
                         A server that is always on is better:
@@ -659,6 +667,11 @@
         </fieldset>
         <button id="go" type="submit" class="primary">Continue</button>
         <button id="back" type="button" class="add link">Back</button>
+        <button id="retry" type="button" class="lost primary">Try again</button>
+        <div class="lost links">
+          <button id="logs" type="button" class="link">Open logs</button>
+          <button id="others" type="button" class="link">Your servers</button>
+        </div>
         <p id="error" role="alert"></p>
       </form>
     </main>
@@ -743,6 +756,20 @@
         form.dataset.view = view;
         render();
         if (view === "add") $("url").focus();
+      };
+      // The server shown last is gone; `current` as the shell has it.
+      const lost = ({ servers, current }) => {
+        const name = servers.find((s) => s.url === current)?.name ?? current;
+        $("lost").textContent = current === BUILTIN ? "Skoop isn’t running" : `${name} isn’t answering`;
+        $("retry").onclick = async () => {
+          $("retry").textContent = doing(current);
+          await connect(current);
+          if (working) return;
+          $("retry").textContent = "Try again";
+          $("retry").focus();
+        };
+        show("lost");
+        $("retry").focus();
       };
       const reload = async () => {
         const now = await invoke("connections");
@@ -840,6 +867,12 @@
         $("error").textContent = "";
         show("list");
       };
+      $("logs").onclick = () => invoke("open_logs");
+      $("others").onclick = async () => {
+        $("error").textContent = "";
+        await reload();
+        show("list");
+      };
       // Escape closes the (?) popover until the pointer or focus leaves it.
       // Its button takes the focus first: hiding the link that has it would lose it.
       const help = document.querySelector(".help");
@@ -861,14 +894,16 @@
       void (async () => {
         // It may be an address that never worked, which the shell does not take.
         await adopt().catch(() => undefined);
-        const { builtin, servers, current } = await reload();
+        const now = await reload();
+        const { builtin, servers, current } = now;
         const view = builtin || servers.length || current ? "list" : "first";
         // Switch Server…, Add a server and a failed connect show the page;
         // otherwise the server shown last connects at once.
         if (query.has("add") && view === "list") return show("add");
+        if (query.has("lost") && current) return lost(now);
         if (query.has("switch") || query.has("add") || !current) return show(view);
         await connect(current, { auto: true });
-        if ($("error").textContent) show(view);
+        if ($("error").textContent) lost(now);
       })();
     </script>
   </body>
