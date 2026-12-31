@@ -456,7 +456,10 @@ test("⌘K finds a catalogue title; its page offers releases by profile and Down
   const added = page.waitForResponse((r) => r.url().endsWith("/api/downloads") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Add to library", exact: true }).click();
   expect((await added).ok()).toBe(true);
-  await visible(page.getByRole("button", { name: "Downloading", exact: true }));
+  // The tray opened over the title; closed, the title is there.
+  await visible(page.getByRole("dialog", { name: "Downloads" }));
+  await page.keyboard.press("Escape");
+  await visible(page.getByRole("button", { name: /^Downloading\b/ }));
 
   await page.goto(new URL("/library", d.url).href);
   await visible(page.getByRole("link", { name: /^Northern Lights\b.*\b2010, Movie, Downloading/ }));

@@ -1,5 +1,6 @@
+/* oxlint-disable typescript/consistent-type-assertions, typescript/no-unsafe-type-assertion -- fixtures carry only the fields read here */
 import { expect, test } from "bun:test";
-import { playNow, playNowSource } from "./play";
+import { playNow, playNowSource, playOptions } from "./play";
 import type { EpisodeView, ItemDetail } from "@skoop/contract";
 
 const ep = (season: number, episode: number, o: Partial<EpisodeView> = {}): EpisodeView => ({
@@ -60,4 +61,14 @@ test("play now plays from a download that brings its file while it arrives, says
   expect(playNowSource(none, [row("S01E01"), row("S02")], "tt0000011", "S01E02")).toBeUndefined();
   expect(playNowSource(none, [row(null)], "tt0000011", "movie")).toMatchObject({ stream: true });
   expect(playNowSource(none, [], "tt0000011", "S02E01")).toBeUndefined();
+});
+
+test("Skoop is named on the play button only beside another player", () => {
+  const o = { links: [], devices: [], file: { imdbId: "tt0000001", key: "movie" }, partway: true, open: () => {} };
+  const tv = { id: "tv", name: "Living room" } as Parameters<typeof playOptions>[0]["devices"][number];
+  expect(playOptions(o).map((x) => x.label)).toEqual(["Resume"]);
+  expect(playOptions({ ...o, devices: [tv] }).map((x) => x.label)).toEqual([
+    "Resume on Skoop",
+    "Resume on Living room",
+  ]);
 });

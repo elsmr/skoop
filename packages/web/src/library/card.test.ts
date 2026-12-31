@@ -128,3 +128,7 @@ test("a show with an episode out this week carries no tag", () => {
   } as Title;
   expect(cardView(fresh, undefined, none).tag).toBeUndefined();
 });
+
+test("a title asked for says Starting until its download is there", () => {
+  expect(cardView({ ...movie, onDisk: false }, undefined, { ...none, starting: true }).meta).toEqual(["Starting"]);
+});

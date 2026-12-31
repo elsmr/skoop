@@ -38,9 +38,11 @@ export const Preparing = ({
               ? msg.preparing_for_playback()
               : `${msg.preparing_for_playback_progress()} · ${percent(ratio)}`}
     </p>
-    <p className="max-w-md text-balance text-meta text-scrim-foreground/50">
-      {starting || unlisted || downloading !== undefined ? msg.downloading_hint() : msg.preparing_hint()}
-    </p>
+    {!starting && (
+      <p className="max-w-md text-balance text-meta text-scrim-foreground/50">
+        {unlisted || downloading !== undefined ? msg.downloading_hint() : msg.preparing_hint()}
+      </p>
+    )}
   </div>
 );
 

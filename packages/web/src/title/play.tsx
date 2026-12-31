@@ -15,12 +15,11 @@ import {
   SplitButtonTrigger,
   cn,
 } from "@skoop/ui";
-import { cap, shortKey, size } from "@/shared/format";
+import { cap, percent, runtime, shortKey, size } from "@/shared/format";
 import { m as msg } from "@/paraglide/messages";
 import { stalledWords } from "@/library/card";
 import { today } from "@/library/model";
 import type { CastState, PlayLink, AddRequest, DownloadRow, ItemDetail, MediaItem } from "@skoop/contract";
-import { clock } from "@/player/labels";
 import { mediaUrl } from "@/api/streams";
 import { s00 } from "./AutoDialog";
 import type { Pick } from "./ReleasePicker";
@@ -111,8 +110,12 @@ export const playOptions = (o: {
   const fileUrl = (f: { imdbId: string; key: string }) =>
     new URL(mediaUrl.file(f.imdbId, f.key), window.location.href).toString();
   const on = o.partway ? msg.resume_on : msg.play_on;
+  const custom = o.file && o.customPlayer?.includes("{url}") ? o.customPlayer : undefined;
+  // Skoop is worth naming only beside another player.
+  const alone = o.devices.length + o.links.length === 0 && !custom;
+  const here = o.partway ? msg.resume() : msg.play();
   const all: PlayOption[] = [
-    ...(o.file ? [{ id: "builtin", label: on({ name: msg.skoop() }), run: () => o.open() }] : []),
+    ...(o.file ? [{ id: "builtin", label: alone ? here : on({ name: msg.skoop() }), run: () => o.open() }] : []),
     ...(o.file
       ? o.devices.map((d) => ({
           id: `cast:${d.id}`,
@@ -125,12 +128,12 @@ export const playOptions = (o: {
       label: msg.play_on({ name: cap(l.player) }),
       href: reachable(l.url),
     })),
-    ...(o.file && o.customPlayer?.includes("{url}")
+    ...(o.file && custom
       ? [
           {
             id: "custom",
             label: msg.open_in_your_app(),
-            href: o.customPlayer.replace("{url}", encodeURIComponent(fileUrl(o.file))),
+            href: custom.replace("{url}", encodeURIComponent(fileUrl(o.file))),
           },
         ]
       : []),
@@ -139,12 +142,27 @@ export const playOptions = (o: {
   return all.toSorted((a, b) => Number(b.id === pref) - Number(a.id === pref));
 };
 
+// How far along a button's subject is, behind its label: the part done, or the `rest` still to go.
+const FILLED = "isolate overflow-hidden";
+const Fill = ({ value, rest, className }: { value: number; rest?: boolean; className: string }) => (
+  <span
+    aria-hidden
+    className={cn(
+      "absolute inset-y-0 -z-(--z-raised) transition-[width] duration-(--duration-slow)",
+      rest ? "right-0" : "left-0",
+      className,
+    )}
+    style={{ width: `${Math.min(Math.max(rest ? 1 - value : value, 0), 1) * 100}%` }}
+  />
+);
+
 // The hero's buttons and the lead of its ⋯ menu, as `heroActions` decided them.
 export const HeroActions = ({
   actions: { primary, secondary, lead },
   kind,
   play,
   partway,
+  download,
   next,
   busy,
   ready,
@@ -160,7 +178,9 @@ export const HeroActions = ({
   kind: MediaItem["kind"];
   play: PlayOption[];
   // Where the user left off in what the play button opens.
-  partway?: { position: number };
+  partway?: { position: number; duration: number | null };
+  // How far the title's downloads are, and why they are not moving.
+  download?: { ratio: number; hold?: "metadata" | "paused" | "stalled" };
   // The episode the play button opens.
   next?: string;
   busy?: string;
@@ -179,11 +199,15 @@ export const HeroActions = ({
     watched: () => void;
     restart: () => void;
     choose: () => void;
+    downloads: () => void;
   };
   more: Omit<React.ComponentProps<typeof MoreMenu>, "lead">;
 }) => {
   const first = play[0];
   const lg = "px-5 text-body";
+  // Only our own players pick up the saved position.
+  const resumes = first && !first.href && partway;
+  const secondsLeft = resumes && resumes.duration ? resumes.duration - resumes.position : 0;
   // Picking a quality keeps the menu open: the download is the next click.
   const profileMenu = (
     <>
@@ -270,7 +294,7 @@ export const HeroActions = ({
         <Button
           size="lg"
           asChild={first.href !== undefined}
-          className={cn(lg, "max-sm:w-full")}
+          className={cn(lg, FILLED, "max-sm:w-full")}
           onClick={first.href ? undefined : first.run}
         >
           {first.href ? (
@@ -280,15 +304,18 @@ export const HeroActions = ({
           ) : (
             <>
               <Play className="size-4 fill-current" />
-              {first.id !== "builtin"
+              {first.id !== "builtin" || partway
                 ? first.label
                 : next
-                  ? (partway ? msg.title_resume_key : msg.title_play_key)({ key: shortKey(next) })
-                  : partway
-                    ? msg.resume()
-                    : msg.play()}
-              {partway && first.id === "builtin" && (
-                <span className="font-normal">{msg.from_time({ time: clock(partway.position) })}</span>
+                  ? msg.title_play_key({ key: shortKey(next) })
+                  : msg.play()}
+              {secondsLeft > 60 && (
+                <span className="font-normal">
+                  {msg.title_left({ time: runtime(Math.round(secondsLeft / 60)) ?? "" })}
+                </span>
+              )}
+              {resumes && resumes.duration && (
+                <Fill value={resumes.position / resumes.duration} className="bg-scrim/35" rest />
               )}
             </>
           )}
@@ -298,8 +325,14 @@ export const HeroActions = ({
           {msg.state_starting()}
         </Button>
       ) : primary === "downloading" || primary === "waiting" ? (
-        <Button size="lg" disabled className={cn(lg, "max-sm:w-full")}>
-          {primary === "waiting" ? stalledWords() : msg.downloading()}
+        <Button size="lg" variant="secondary" className={cn(lg, FILLED, "max-sm:w-full")} onClick={on.downloads}>
+          {primary === "waiting" ? stalledWords() : download?.hold === "paused" ? msg.paused() : msg.downloading()}
+          {download && download.hold !== "metadata" && (
+            <>
+              <span className="font-normal tabular-nums">{percent(download.ratio)}</span>
+              <Fill value={download.ratio} className="bg-foreground/15" />
+            </>
+          )}
         </Button>
       ) : primary === "play-now" ? (
         <Button

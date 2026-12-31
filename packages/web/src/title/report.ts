@@ -28,7 +28,7 @@ const reportAdd = (r: AddResult, navigate: Navigate) => {
             }
           : undefined,
     });
-  for (const n of r.notes) toast(n);
+  if (r.downloads.length === 0) for (const n of r.notes) toast(n);
 };
 
 const begin = ({ imdbId, seed }: Asked) => beginStarting({ imdbId, title: seed.title, art: seed.art ?? seed.poster });
