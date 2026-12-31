@@ -1,5 +1,32 @@
 # skoop
 
+## 0.6.0
+
+### Minor Changes
+
+- c9fc2c0: More search addresses can be pasted as an indexer: ones with the search word in their path, like `/search/dune/` or `/keywords:dune:format:json/`, ones that mark its place the way other programs do, like `{searchTerms}` or `%s`, and any address of a search for `1080p`. A category nobody filled in is left out of the address instead of sent empty, which some sites answered with a web page. Sizes and seeders are found under short names like `s` and `se` too, so the better seeded release wins.
+- 6ac5377: Everything about quality now lives in a profile. There are three new built-in ones, 4K without HDR, compact 4K and 720p, and you can edit the built-in profiles and undo that again. A profile's editor also has its spoken languages, words to reject, fewest seeders and bitrates, under Advanced. The rules you could set over every profile in Settings > Quality are gone from the app, and any you had saved there no longer count: set them in a profile. The log names them once. `[quality]` in config.toml works as before, but a profile there named like a built-in one now takes its place, where it was ignored.
+- adcff68: A new install finds peers much sooner: Settings › Trackers starts with a few public trackers, for indexers that give only a hash. Downloads that were started without any get them when Skoop restarts. Save an empty list to use none.
+
+### Patch Changes
+
+- 1ea2f28: An MDBList key works whatever else MDBList puts in its answer, and when it does not, the check says what MDBList said: a used-up day or a blocked account no longer reads as a refused key.
+- f5314d9: On Windows, TVs are looked for and Skoop announces itself on the right network interface.
+- 86d1923: A download in the built-in engine that is still looking for its first peer shows its trackers, instead of saying that its client does not report them.
+- e8d2845: Signing out of a server in the desktop app shows your other servers, if you have any, instead of the sign-in page of the one you left.
+- 379bab4: Title info lists TVmaze and Cinemeta too, which need no key: they are on, and can be switched off. OpenSubtitles needs only its API key; a username and password you saved before are ignored. Without them a free key gets 5 downloads a day. Setup offers to organize only when your folders hold something to organize.
+- 8bde286: On a wide window the library uses all of it: rows run to the window's edges and show more titles. Closing the player now stops it; to keep it playing in a corner, turn that on in Settings > Playback. The search button's tooltip shows its shortcut on Windows and Linux too, and the number on the downloads button no longer covers the icon.
+- Updated dependencies [c9fc2c0]
+- Updated dependencies [eb0b1ed]
+- Updated dependencies [6ac5377]
+- Updated dependencies [f07094b]
+- Updated dependencies [e8d2845]
+- Updated dependencies [454c121]
+- Updated dependencies [379bab4]
+- Updated dependencies [adcff68]
+- Updated dependencies [8bde286]
+  - @skoop/web@0.3.0
+
 ## 0.5.1
 
 ### Patch Changes

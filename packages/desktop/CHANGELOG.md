@@ -1,5 +1,24 @@
 # @skoop/desktop
 
+## 0.3.0
+
+### Minor Changes
+
+- 01f6015: The app's own server and pages are the new ones: downloads find peers from the first start, any search address can be pasted as an indexer, Play now opens the player at once, and quality lives in profiles.
+
+### Patch Changes
+
+- Updated dependencies [c9fc2c0]
+- Updated dependencies [1ea2f28]
+- Updated dependencies [f5314d9]
+- Updated dependencies [86d1923]
+- Updated dependencies [6ac5377]
+- Updated dependencies [e8d2845]
+- Updated dependencies [379bab4]
+- Updated dependencies [adcff68]
+- Updated dependencies [8bde286]
+  - skoop@0.6.0
+
 ## 0.2.1
 
 ### Patch Changes

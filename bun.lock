@@ -49,7 +49,7 @@
     },
     "packages/cli": {
       "name": "skoop",
-      "version": "0.5.1",
+      "version": "0.6.0",
       "bin": {
         "skoop": "src/main.ts",
       },
@@ -103,7 +103,7 @@
     },
     "packages/desktop": {
       "name": "@skoop/desktop",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "dependencies": {
         "skoop": "workspace:*",
       },
@@ -177,7 +177,7 @@
     },
     "packages/web": {
       "name": "@skoop/web",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "dependencies": {
         "@hyperdx/browser": "^0.26.0",
         "@skoop/std": "workspace:*",

@@ -1,5 +1,25 @@
 # @skoop/web
 
+## 0.3.0
+
+### Minor Changes
+
+- c9fc2c0: More search addresses can be pasted as an indexer: ones with the search word in their path, like `/search/dune/` or `/keywords:dune:format:json/`, ones that mark its place the way other programs do, like `{searchTerms}` or `%s`, and any address of a search for `1080p`. A category nobody filled in is left out of the address instead of sent empty, which some sites answered with a web page. Sizes and seeders are found under short names like `s` and `se` too, so the better seeded release wins.
+- eb0b1ed: Downloads: Details opens smoothly without moving the rest, and shows how far, how fast, how long and from how many at once, a pack per episode, with files, peers and trackers a tab away. A title just asked for shows as Starting. Cancelling or deleting a download asks first.
+- 6ac5377: Everything about quality now lives in a profile. There are three new built-in ones, 4K without HDR, compact 4K and 720p, and you can edit the built-in profiles and undo that again. A profile's editor also has its spoken languages, words to reject, fewest seeders and bitrates, under Advanced. The rules you could set over every profile in Settings > Quality are gone from the app, and any you had saved there no longer count: set them in a profile. The log names them once. `[quality]` in config.toml works as before, but a profile there named like a built-in one now takes its place, where it was ignored.
+- f07094b: Setup has one Downloads step: indexers first, and below them the trackers Skoop starts with, folded, to change if you want.
+- 454c121: Play now and Add react at once. Play now opens the player straight away, also from search, and it waits there while Skoop looks for a release; when nothing can be started you are back on the title with the reason. Adding a title from search opens its page with the downloads tray over it, and downloading from a title's page opens the tray too. Until its download exists the title says Starting.
+
+  The title page is calmer. One button holds the progress: Resume with the minutes left, or Downloading with how far it is, which opens the tray. The quote above the description is gone. A partly watched episode can be marked unwatched, and deleting an episode asks first.
+
+- adcff68: A new install finds peers much sooner: Settings › Trackers starts with a few public trackers, for indexers that give only a hash. Downloads that were started without any get them when Skoop restarts. Save an empty list to use none.
+
+### Patch Changes
+
+- e8d2845: Signing out of a server in the desktop app shows your other servers, if you have any, instead of the sign-in page of the one you left.
+- 379bab4: Title info lists TVmaze and Cinemeta too, which need no key: they are on, and can be switched off. OpenSubtitles needs only its API key; a username and password you saved before are ignored. Without them a free key gets 5 downloads a day. Setup offers to organize only when your folders hold something to organize.
+- 8bde286: On a wide window the library uses all of it: rows run to the window's edges and show more titles. Closing the player now stops it; to keep it playing in a corner, turn that on in Settings > Playback. The search button's tooltip shows its shortcut on Windows and Linux too, and the number on the downloads button no longer covers the icon.
+
 ## 0.2.0
 
 ### Minor Changes
