@@ -213,7 +213,9 @@ export const multicast = (
       const socket = createSocket({ type: "udp4", reuseAddr: true });
       socket.on("message", onMessage);
       socket.on("error", resolve);
-      socket.bind(port, () => {
+      // Bun on Windows sends from the wrong interface unless the socket is bound to the one it is for.
+      // Elsewhere a socket bound to an address hears nothing sent to the group.
+      socket.bind(port, process.platform === "win32" ? address : undefined, () => {
         try {
           socket.setMulticastInterface(address);
           socket.addMembership(GROUP, address);
