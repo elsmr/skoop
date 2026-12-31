@@ -1,6 +1,8 @@
+import { okAsync } from "@skoop/std/result";
 import { useIsPresent, useReducedMotion } from "motion/react";
 import * as m from "motion/react-m";
 import { m as msg } from "@/paraglide/messages";
+import { getLocale } from "@/paraglide/runtime";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import {
   toast,
@@ -15,7 +17,6 @@ import {
   EASE,
   snappy,
   cn,
-  ProgressLine,
 } from "@skoop/ui";
 import { useLocation } from "wouter";
 import { useShallow } from "zustand/react/shallow";
@@ -25,30 +26,30 @@ import { useArtColour } from "@/shared/art";
 import { posterId } from "@/shared/Poster";
 import { Row } from "@/shared/row";
 import { undoable, useFetched, useTasks } from "@/shared/hooks";
-import { byAiring, cap, date, list, percent, runtime, shortKey, size } from "@/shared/format";
+import { byAiring, cap, date, list, runtime, shortKey, size } from "@/shared/format";
 import { language } from "@/shared/languages";
 import { decadeOf } from "@/library/filters";
 import { cardStatus, hues, isActive, type Title, today } from "@/library/model";
 import { taken, TitleCard } from "@/library/TitleCard";
 import { uniq } from "@/player/labels";
-import type { PlayOpts } from "@/routes";
+import { ACTIVITY, type PlayOpts } from "@/routes";
 import type { Follow, DownloadRow, SubsSummary, ImdbId, AddRequest, MediaFile } from "@skoop/contract";
 import { AutoDialog, scopeWords } from "./AutoDialog";
 import { alike, bandOf, strongest } from "./connections";
-import { type Pick, PLAY, ReleasePicker } from "./ReleasePicker";
+import { type Pick, ReleasePicker } from "./ReleasePicker";
 import { heroActions } from "./actions";
 import { Facts } from "./Facts";
 import { health, Health } from "./Health";
 import { Conn } from "./Peek";
 import { removeTitle } from "./MoreMenu";
-import { HeroActions, openPlayNow, type PlayOption, playNow, playOptions } from "./play";
-import { reportAdd } from "./report";
+import { HeroActions, type PlayOption, playNow, playOptions } from "./play";
+import { startDownload, startPlayNow } from "./report";
 import { Seasons } from "./Seasons";
 import { useTitle } from "./useTitle";
-import type { Seed } from "./seed";
+import { overTitle, type Seed } from "./seed";
 import { refreshWatch, useWatch, markWatch, markUndoable, reportWatch } from "@/api/watch";
 import { useLive } from "@/api/status";
-import { downloads } from "@/api/downloads";
+import { useIsStarting } from "@/activity/starting";
 import { follows, unfollowLater } from "@/api/follows";
 import { playback as playbackSetting } from "@/api/settings";
 import { mediaUrl } from "@/api/streams";
@@ -156,6 +157,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
   const [leaving, setLeaving] = useState<number>();
   const followed: Follow[] = (snap?.follows ?? []).filter((f) => f.imdbId === imdbId && f.id !== leaving);
   const follow = followed.find((f) => f.state !== "done") ?? followed[0];
+  const starting = useIsStarting(imdbId);
   const active = jobs.some(isActive);
   const status = self && cardStatus(self);
   const stalled = status?.kind === "download" && status.hold === "stalled";
@@ -179,6 +181,10 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
       reloadFiles();
     };
   }, [downloading, reloadFiles]);
+  // Play now shows the player at once, so its chunk has to be here.
+  useEffect(() => {
+    if (streams) void import("@/player/PlayerPage");
+  }, [streams]);
   // Where this user left off; else the movie, or the first episode on disk.
   const marks = watch?.rows.filter((r) => r.imdbId === imdbId) ?? [];
   const target =
@@ -233,27 +239,17 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
     follow?.releasableAt !== null &&
     follow?.releasableAt !== undefined &&
     follow.releasableAt > today();
-  const add = (r: Omit<AddRequest, "imdbId">, key = "add") =>
-    run(
-      key,
-      () => downloads.add({ imdbId, quality: chosenProfile, ...r }),
-      (added) => {
-        reportAdd(added, navigate);
-        setChoosing(undefined);
-        load();
-      },
-    );
-  const startPlayNow = (p?: Pick) => {
+  const asked = { imdbId, seed: { title, kind, year, art, poster: seed?.poster, back: seed?.back } };
+  const add = (r: Omit<AddRequest, "imdbId">, key = "add") => {
+    setChoosing(undefined);
+    return run(key, () => startDownload(asked, { quality: chosenProfile, ...r }, navigate), load);
+  };
+  const playIt = (p?: Pick) => {
     if (!detail) return;
     const { request, key } = playNow(detail, p);
-    void run(
-      p ? PLAY + p.release : "play",
-      () => downloads.add({ quality: chosenProfile, ...request }),
-      (added) => {
-        reportAdd(added, navigate);
-        setChoosing(undefined);
-        if (!openPlayNow(added, imdbId, key, navigate)) load();
-      },
+    setChoosing(undefined);
+    void run("play", () =>
+      startPlayNow(asked, key, okAsync({ request: { quality: chosenProfile, ...request }, key }), navigate),
     );
   };
 
@@ -294,6 +290,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
   const actions = heroActions({
     kind,
     owned,
+    starting,
     active,
     stalled,
     missing,
@@ -332,32 +329,20 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
   const strong = self && people ? strongest(titles, { ...people, imdbId }) : undefined;
   const also = self && people ? alike(titles, { ...people, imdbId }, new Set(strong?.titles.map((t) => t.imdbId))) : [];
   const conn = { titles, self: imdbId };
-  const remaining = partway?.duration ? partway.duration - partway.position : undefined;
-  const state = partway?.duration ? (
-    <>
-      <ProgressLine value={partway.position / partway.duration} className="mr-2.5 inline-block w-44 align-middle" />
-      {[
-        msg.percent_watched({ percent: percent(partway.position / partway.duration) }),
-        remaining !== undefined && remaining > 60
-          ? msg.title_left({ time: runtime(Math.round(remaining / 60)) ?? "" })
-          : "",
-      ]
-        .filter(Boolean)
-        .join(" · ")}
-    </>
-  ) : notOut && follow ? (
-    msg.not_out_yet({ date: follow.releasableAt ? date(follow.releasableAt) : "" })
-  ) : catalogue ? (
-    [
-      manage ? msg.title_not_in_library() : msg.a11y_not_in_library_viewer(),
-      actions.primary === "play-now" ? msg.title_play_now_streams() : "",
-    ]
-      .filter(Boolean)
-      .join(" · ")
-  ) : undefined;
+  const state =
+    notOut && follow
+      ? msg.not_out_yet({ date: follow.releasableAt ? date(follow.releasableAt) : "" })
+      : catalogue
+        ? [
+            manage ? msg.title_not_in_library() : msg.a11y_not_in_library_viewer(),
+            actions.primary === "play-now" ? msg.title_play_now_streams() : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : undefined;
   const [h1a, h2a] = hues(imdbId);
   // Until the detail lands there may be a story; once it has, only if it has one.
-  const story = !item || Boolean(item.tagline || item.overview);
+  const story = !item || Boolean(item.overview);
 
   return (
     <>
@@ -487,6 +472,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
                 kind={kind}
                 play={play}
                 partway={partway}
+                download={status?.kind === "download" ? status : undefined}
                 next={nextKey}
                 busy={busy}
                 ready={detail !== undefined}
@@ -497,13 +483,14 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
                 active={active}
                 on={{
                   add: () => void add({}),
-                  playNow: () => startPlayNow(),
+                  playNow: () => playIt(),
                   notify: () => void startAuto("*"),
                   follow: () => (follow?.state === "paused" ? void setAuto("active") : setFollowing(true)),
                   unfollow: stopAuto,
                   watched: () => void mark("movie", !allWatched),
                   restart: () => target && onPlay(target, { at: 0 }),
                   choose: () => setChoosing({}),
+                  downloads: () => navigate(ACTIVITY, { state: overTitle(imdbId, asked.seed) }),
                 }}
                 more={{
                   kind,
@@ -548,14 +535,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
             {story && (
               <div className="max-w-155">
                 {item ? (
-                  <>
-                    {item.tagline && (
-                      <p className="mb-3 font-serif text-title leading-snug text-foreground/85 italic">
-                        “{item.tagline}”
-                      </p>
-                    )}
-                    {item.overview && <p className="text-body leading-relaxed text-foreground/90">{item.overview}</p>}
-                  </>
+                  item.overview && <p className="text-body leading-relaxed text-foreground/90">{item.overview}</p>
                 ) : (
                   <Skeleton className="h-20" />
                 )}
@@ -641,7 +621,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
                 </Row>
               )}
               {also.length > 0 && (
-                <Row title={msg.title_also({ genres: list(genres.slice(0, 2)) })}>
+                <Row title={msg.title_also({ genres: list(genres.slice(0, 2)).toLocaleLowerCase(getLocale()) })}>
                   {also.map((t) => (
                     <TitleCard key={t.imdbId} t={t} caption="always" />
                   ))}
@@ -691,7 +671,7 @@ export const TitlePage = ({ imdbId, seed, fromCard, cardArt, subs, titles, nav, 
               p.release,
             )
           }
-          onPlay={streams ? startPlayNow : undefined}
+          onPlay={streams ? playIt : undefined}
           onClose={() => setChoosing(undefined)}
         />
       )}

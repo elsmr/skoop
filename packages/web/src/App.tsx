@@ -10,7 +10,7 @@ import { LibraryHeader, useLibraryUrl, useTitles } from "@/library/Library";
 import { Home } from "@/library/Home";
 import { Shelf, useFilterPanel } from "@/library/Shelf";
 import { Overlays, useOverlay } from "@/Overlays";
-import { type Seed, seedOf } from "@/title/seed";
+import { asSeed, overTitle, type Seed, seedOf } from "@/title/seed";
 import { Toaster, TooltipProvider } from "@skoop/ui";
 import { useShortcuts } from "@/keys";
 import { loadMe, resolvedTheme, usePrefs, usePrefsEffects } from "@/prefs";
@@ -62,7 +62,6 @@ export const App = () => {
   const pickUp = useMemo(() => continueWatching(titles, watch), [titles, watch]);
   const toggle = (k: "active" | "following") => setF({ ...f, [k]: !f[k] });
 
-  const openActivity = () => navigate(ACTIVITY);
   const openTitle = (imdbId: string, seed: Seed) => {
     setSearching(undefined);
     navigate(titlePath(imdbId), { state: seed });
@@ -77,6 +76,12 @@ export const App = () => {
     });
   const playerOver = usePlayerOver();
   const overlay = useOverlay(playerOver);
+  const openActivity = () =>
+    navigate(ACTIVITY, {
+      state: overlay.titleId && overTitle(overlay.titleId, asSeed(window.history.state)),
+    });
+  const closeActivity = () =>
+    overlay.titleId ? navigate(titlePath(overlay.titleId), { state: window.history.state }) : navigate(libUrl);
 
   // Shared by the key handler and the ⌘K palette. The player owns the keyboard on its route.
   const actions = playRoute
@@ -167,7 +172,7 @@ export const App = () => {
 
       <ActivitySheet
         open={activity}
-        onOpenChange={(o) => (o ? openActivity() : navigate(libUrl))}
+        onOpenChange={(o) => (o ? openActivity() : closeActivity())}
         snap={live.snapshot}
         onOpen={openDownload}
       />

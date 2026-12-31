@@ -12,30 +12,37 @@ import type { PlayLink } from "@skoop/contract";
 
 // The daemon is building the index this file needs before it can play, or
 // the file is still downloading (`downloading`, 0–1) and its first seconds
-// are not here yet, or its download has no file list yet (`unlisted`).
+// are not here yet, or its download has no file list yet (`unlisted`), or
+// there is no download yet (`starting`).
 export const Preparing = ({
   ratio,
   downloading,
   unlisted,
+  starting,
 }: {
   ratio?: number;
   downloading?: number;
   unlisted?: boolean;
+  starting?: boolean;
 }) => (
   <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
     <Spinner size="2xl" className="text-scrim-foreground/70" />
     <p className="text-scrim-foreground/80">
-      {unlisted
-        ? msg.fetching_metadata()
-        : downloading !== undefined
-          ? `${msg.waiting_for_download()} · ${percent(downloading)}`
-          : ratio === undefined
-            ? msg.preparing_for_playback()
-            : `${msg.preparing_for_playback_progress()} · ${percent(ratio)}`}
+      {starting
+        ? msg.finding_release()
+        : unlisted
+          ? msg.fetching_metadata()
+          : downloading !== undefined
+            ? `${msg.waiting_for_download()} · ${percent(downloading)}`
+            : ratio === undefined
+              ? msg.preparing_for_playback()
+              : `${msg.preparing_for_playback_progress()} · ${percent(ratio)}`}
     </p>
-    <p className="max-w-md text-balance text-meta text-scrim-foreground/50">
-      {unlisted || downloading !== undefined ? msg.downloading_hint() : msg.preparing_hint()}
-    </p>
+    {!starting && (
+      <p className="max-w-md text-balance text-meta text-scrim-foreground/50">
+        {unlisted || downloading !== undefined ? msg.downloading_hint() : msg.preparing_hint()}
+      </p>
+    )}
   </div>
 );
 

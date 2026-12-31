@@ -3,6 +3,8 @@ import type { Follow, MediaItem } from "@skoop/contract";
 export type HeroFacts = {
   kind: MediaItem["kind"];
   owned: boolean;
+  // Asked for, and no download yet.
+  starting: boolean;
   active: boolean;
   stalled: boolean;
   // Aired episodes neither on disk nor on their way.
@@ -23,7 +25,7 @@ export type HeroFacts = {
   canFollow: boolean;
 };
 
-export type Primary = "play" | "downloading" | "waiting" | "play-now" | "add" | "notify";
+export type Primary = "play" | "starting" | "downloading" | "waiting" | "play-now" | "add" | "notify";
 export type Secondary = "follow" | "following" | "watched" | "mark-watched" | "add";
 export type Lead = "players" | "restart" | "missing" | "choose" | "file";
 
@@ -32,22 +34,26 @@ export type Lead = "players" | "restart" | "missing" | "choose" | "file";
 // in the menu's lead: other players, starting over, fetching what the buttons do not.
 export const heroActions = (f: HeroFacts): { primary?: Primary; secondary?: Secondary; lead: Lead[] } => {
   const grab =
-    f.canDownload && ((f.kind === "movie" && !f.owned && !f.notOut) || (f.kind === "series" && f.missing > 0));
+    f.canDownload &&
+    !f.starting &&
+    ((f.kind === "movie" && !f.owned && !f.notOut) || (f.kind === "series" && f.missing > 0));
   const playsNow = grab && f.streams && !f.first && !f.active;
   const addFirst = grab && !f.first && !f.active && !playsNow;
   const primary: Primary | undefined = f.first
     ? "play"
-    : f.active
-      ? f.stalled
-        ? "waiting"
-        : "downloading"
-      : playsNow
-        ? "play-now"
-        : addFirst
-          ? "add"
-          : f.notOut && !f.follow && f.canFollow
-            ? "notify"
-            : undefined;
+    : f.starting
+      ? "starting"
+      : f.active
+        ? f.stalled
+          ? "waiting"
+          : "downloading"
+        : playsNow
+          ? "play-now"
+          : addFirst
+            ? "add"
+            : f.notOut && !f.follow && f.canFollow
+              ? "notify"
+              : undefined;
   const secondary: Secondary | undefined =
     f.kind === "series" && f.canFollow
       ? f.follow === "active"

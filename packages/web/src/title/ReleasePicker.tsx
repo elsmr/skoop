@@ -30,8 +30,6 @@ import { s00 } from "./AutoDialog";
 export const releaseKey = (r: Scored["release"]) => r.infoHash?.toLowerCase() ?? r.title;
 // `busy` while the daemon picks the release itself.
 export const BEST = "best";
-// `busy` prefix while a release is started to play now.
-export const PLAY = "play:";
 
 // Nothing to offer: say which of the three reasons, and where to fix it.
 const NoCandidates = ({ c }: { c: Candidates }) => {
@@ -130,7 +128,6 @@ const Candidate = ({ s, c, onPick, onPlay, busy, current }: { s: Scored; c: Cand
               variant="outline"
               label={msg.play_now()}
               disabled={busy !== undefined}
-              loading={busy === PLAY + key}
               onClick={() => onPlay(key)}
             >
               <Play />
