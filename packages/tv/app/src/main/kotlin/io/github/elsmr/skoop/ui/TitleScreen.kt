@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,8 +60,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
@@ -73,15 +72,10 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.composables.icons.lucide.ArrowDownToLine
-import com.composables.icons.lucide.CalendarClock
 import com.composables.icons.lucide.Check
-import com.composables.icons.lucide.CircleAlert
-import com.composables.icons.lucide.CircleCheck
-import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
-import com.composables.icons.lucide.RefreshCw
 import io.github.elsmr.skoop.R
 import io.github.elsmr.skoop.net.Live
 import io.github.elsmr.skoop.net.Outcome
@@ -90,6 +84,7 @@ import io.github.elsmr.skoop.net.Secondary
 import io.github.elsmr.skoop.net.brings
 import io.github.elsmr.skoop.net.byAiring
 import io.github.elsmr.skoop.net.heroActions
+import io.github.elsmr.skoop.net.language
 import io.github.elsmr.skoop.net.left
 import io.github.elsmr.skoop.net.partway
 import io.github.elsmr.skoop.net.playNow
@@ -99,7 +94,6 @@ import io.github.elsmr.skoop.net.specialsLast
 import io.github.elsmr.skoop.net.title
 import io.github.elsmr.skoop.net.year
 import io.github.elsmr.skoop.net.years
-import io.github.elsmr.skoop.player.clock
 import io.github.elsmr.skoop.wire.AddRequest
 import io.github.elsmr.skoop.wire.AddResult
 import io.github.elsmr.skoop.wire.EpisodeView
@@ -115,12 +109,14 @@ import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// The padding Next up and the episode rows keep around their content, hung into the margin
-// so their stills line up with the poster; the hero is set in by as much.
+// The padding the episode rows keep around their content, hung into the margin so their
+// numbers line up with the title; the rest of the page is set in by as much.
 private val Inset = 12.dp
-private val StillWidth = 224.dp
-// The widest the hero's prose runs, so its lines stay a comfortable read from the couch.
+private val StillWidth = 168.dp
+// The widest the title runs before it wraps, clear of the bright side of the art.
 private val Measure = 560.dp
+// How far down the art goes: the overview and the first of the seasons still fit under it.
+private val HeroHeight = 360.dp
 
 // A date as someone would say it: the days either side of today by name, the coming week by
 // weekday, anything else day and month, with the year only when it is not this one.
@@ -171,8 +167,14 @@ suspend fun playNowFor(live: Live, detail: ItemDetail, context: Context, open: (
   }
 }
 
-// A primary button's face: what it says, its icon, the muted words after it, and what it does.
-private class Lead(val label: String, val icon: ImageVector, val extra: String? = null, val onClick: () -> Unit)
+// A primary button's face: what it says, its icon, the lighter words after it, how far along it is, and what it does.
+private class Lead(
+  val label: String,
+  val icon: ImageVector,
+  val extra: String? = null,
+  val progress: Float? = null,
+  val onClick: () -> Unit,
+)
 
 private val Active = setOf("downloading", "imported")
 
@@ -184,7 +186,7 @@ fun seasonName(n: Int): String = if (n == 0) stringResource(R.string.specials) e
 fun episodeLabel(key: String): String =
   Regex("S(\\d+)E(\\d+)").matchEntire(key)?.let { "S${it.groupValues[1].toInt()} E${it.groupValues[2].toInt()}" } ?: key
 
-// TitlePage.tsx's hero, Next up and seasons for a remote. The library row is
+// TitlePage.tsx's hero, story and seasons for a remote. The library row is
 // what the card already knew, so the page paints before the detail arrives.
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -245,7 +247,6 @@ fun TitleScreen(
         ?: files.map { it.key }.filter { it != "movie" }.minWithOrNull(byAiring)
   val next = target?.let { k -> episodes.firstOrNull { it.key == k } }
   val partway = target?.let { watch?.partway(imdbId, it) }
-  val nextCard = next?.takeIf { it.still != null || it.overview != null }
   // The season shown: the viewer's pick, else the one the Play button points at.
   var picked by rememberSaveable { mutableStateOf<Int?>(null) }
   val seasons = specialsLast(detail?.seasons ?: emptyList())
@@ -342,9 +343,9 @@ fun TitleScreen(
 
   val list = rememberLazyListState()
   Box(Modifier.fillMaxSize()) {
-    (meta?.backdrop ?: card?.backdrop)?.let { Backdrop(daemon.url(it), list, Modifier.align(Alignment.TopEnd)) }
-    // One scrolling column: the remote walking down from the hero brings Next up, the seasons
-    // and the episodes up in turn.
+    Backdrop(imdbId, (meta?.backdrop ?: card?.backdrop)?.let(daemon::url), list)
+    // One scrolling column: the remote walking down from the hero brings the seasons and the
+    // episodes up in turn.
     LazyColumn(
       state = list,
       contentPadding = PaddingValues(start = PageX - Inset, end = PageX - Inset, top = PageY, bottom = PageY),
@@ -356,98 +357,52 @@ fun TitleScreen(
             .onSizeChanged { heroSize = it.toSize() }
             .bringIntoViewResponder(wholeHero),
         ) {
-          // TitlePage.tsx: a ghost "← Library" over the content, no bar — the page
-          // already says the title once. -ml-2 there; the pill's own padding here.
-          BackButton(stringResource(R.string.library), onBack, Modifier.offset(x = (-10).dp).focusRequester(back))
-          Spacer(Modifier.height(16.dp))
-          Row {
-            Poster(
-              imdbId,
-              title,
-              (meta?.poster ?: card?.poster)?.let(daemon::url),
-              Modifier.width(184.dp).border(1.dp, Palette.border, MaterialTheme.shapes.medium),
-            )
-            Spacer(Modifier.width(32.dp))
-            Column(Modifier.weight(1f).padding(top = 4.dp)) {
-              Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                  title,
-                  style = MaterialTheme.typography.displaySmall,
-                  maxLines = 2,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.weight(1f, fill = false),
-                )
-                if (year != null) {
-                  Spacer(Modifier.width(12.dp))
-                  Text(
-                    years(
-                      kind,
-                      year,
-                      meta?.status ?: card?.status,
-                      episodes.mapNotNull { it.aired }.maxOrNull() ?: row?.episodes?.latestAired,
-                    ),
-                    style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Light),
-                    color = Palette.mutedForeground,
-                  )
-                }
-              }
-              Spacer(Modifier.height(10.dp))
+          Box(Modifier.fillMaxWidth().heightIn(min = HeroHeight - PageY)) {
+            // The pill's own padding hangs into the margin.
+            BackButton(stringResource(R.string.library), onBack, Modifier.offset(x = (-10).dp).focusRequester(back))
+            Column(Modifier.align(Alignment.BottomStart).padding(top = 48.dp, bottom = 20.dp)) {
               Text(
-                dots(
-                  listOfNotNull(
-                      if (kind == "movie") runtime(meta?.runtimeMin ?: card?.runtimeMin)
-                      else
-                        seasons
-                          .count { it.season > 0 }
-                          .takeIf { it > 0 }
-                          ?.let { pluralStringResource(R.plurals.n_seasons, it, it) },
-                      (meta?.genres ?: card?.genres)?.take(3)?.joinToString(", "),
-                    )
-                    .joinToString("  ·  "),
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = Palette.mutedForeground,
+                title,
+                style = MaterialTheme.typography.displayLarge,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = Measure),
               )
-              RatingsRow(meta?.ratings ?: card?.ratings, prefs.ratings)
-              if (meta?.tagline != null) {
-                Spacer(Modifier.height(14.dp))
-                Text(
-                  meta.tagline,
-                  style = MaterialTheme.typography.titleMedium.copy(fontStyle = FontStyle.Italic),
-                  color = Palette.foreground.copy(alpha = 0.75f),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.widthIn(max = Measure),
-                )
-              }
-              if (meta?.overview != null) {
-                Spacer(Modifier.height(if (meta.tagline != null) 6.dp else 16.dp))
-                Text(
-                  meta.overview,
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = Palette.foreground.copy(alpha = 0.85f),
-                  maxLines = 3,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.widthIn(max = Measure),
-                )
-              }
-              if (!meta?.cast.isNullOrEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                  dots(stringResource(R.string.cast) + "  ·  " + meta.cast.take(6).joinToString(", ")),
-                  style = MaterialTheme.typography.bodySmall,
-                  color = Palette.mutedForeground,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                  modifier = Modifier.widthIn(max = Measure),
-                )
-              }
-              Spacer(Modifier.height(24.dp))
-              // Without Next up between, DOWN from the buttons would take the full-width episode rows over the tabs.
               Row(
-                Modifier.focusProperties {
-                  if (kind == "series" && seasons.isNotEmpty() && nextCard == null) down = seasonTabs
-                },
+                Modifier.padding(top = 6.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                listOfNotNull(
+                    year?.let {
+                      years(
+                        kind,
+                        it,
+                        meta?.status ?: card?.status,
+                        episodes.mapNotNull { e -> e.aired }.maxOrNull() ?: row?.episodes?.latestAired,
+                      )
+                    },
+                    if (kind == "movie") runtime(meta?.runtimeMin ?: card?.runtimeMin)
+                    else
+                      seasons
+                        .count { it.season > 0 }
+                        .takeIf { it > 0 }
+                        ?.let { pluralStringResource(R.plurals.n_seasons, it, it) },
+                    (meta?.genres ?: card?.genres)?.take(3)?.joinToString(", "),
+                  )
+                  .forEach {
+                    Text(
+                      it,
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = Palette.foreground.copy(alpha = 0.8f),
+                      maxLines = 1,
+                    )
+                  }
+                RatingsRow(meta?.ratings ?: card?.ratings, prefs.ratings)
+              }
+              Row(
+                // The episode rows are as wide as the page, so DOWN would take one of them over the tabs.
+                Modifier.focusProperties { if (seasons.size > 1) down = seasonTabs },
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
@@ -458,22 +413,25 @@ fun TitleScreen(
                       Lead(
                         stringResource(if (partway != null) R.string.resume else R.string.play),
                         PlayFilled,
-                        target?.let { t ->
-                          if (t == "movie") partway?.let { stringResource(R.string.from_time, clock(it.position)) }
-                          else episodeLabel(t)
-                        },
+                        listOfNotNull(
+                            target?.takeIf { it != "movie" }?.let(::episodeLabel),
+                            partway?.left()?.let { stringResource(R.string.time_left, it) },
+                          )
+                          .joinToString("  ·  ")
+                          .ifEmpty { null },
+                        partway?.let { p -> p.duration?.let { (p.position / it).toFloat() } },
                       ) {
                         target?.let { onPlay(it, null) }
                       }
-                    Primary.Downloading ->
+                    Primary.Downloading -> {
+                      val done = jobs.mapNotNull { it.torrent?.progress }.takeIf { it.isNotEmpty() }?.average()
                       Lead(
                         stringResource(R.string.downloading),
                         Lucide.ArrowDownToLine,
-                        jobs
-                          .mapNotNull { it.torrent?.progress }
-                          .takeIf { it.isNotEmpty() }
-                          ?.let { "${(it.average() * 100).toInt()}%" },
+                        done?.let { "${(it * 100).toInt()}%" },
+                        done?.toFloat(),
                       ) {}
+                    }
                     Primary.PlayNow ->
                       Lead(stringResource(R.string.play_now), PlayFilled) {
                         val d = detail
@@ -494,13 +452,15 @@ fun TitleScreen(
                     icon = lead.icon,
                     onClick = lead.onClick,
                     modifier = Modifier.focusRequester(play),
+                    primary = primary != Primary.Downloading,
+                    shape = CircleShape,
+                    progress = lead.progress,
                     trailing =
                       lead.extra?.let { extra ->
                         {
                           Text(
                             dots(extra),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Palette.foreground.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                           )
@@ -508,10 +468,11 @@ fun TitleScreen(
                       },
                   )
                 if (target != null && partway != null)
-                  GhostButton(
+                  SkoopButton(
                     stringResource(R.string.from_the_beginning),
                     onClick = { onPlay(target, 0.0) },
-                    icon = Lucide.RefreshCw,
+                    primary = false,
+                    shape = CircleShape,
                   )
                 when (secondary) {
                   Secondary.Follow,
@@ -525,6 +486,7 @@ fun TitleScreen(
                         else followMenu = true
                       },
                       primary = false,
+                      shape = CircleShape,
                       icon = if (secondary == Secondary.Following) Lucide.Check else Lucide.Plus,
                       modifier = Modifier.focusRequester(second),
                     )
@@ -533,25 +495,21 @@ fun TitleScreen(
                       stringResource(R.string.add_to_library),
                       onClick = { if (!busy) add(AddRequest(imdbId)) },
                       primary = false,
+                      shape = CircleShape,
                       icon = Lucide.Plus,
                       modifier = Modifier.focusRequester(second),
                     )
                   null -> {}
                 }
                 if (target != null)
-                  IconPill(Lucide.Ellipsis, stringResource(R.string.more), onClick = { titleMenu = true })
-              }
-              val left = partway?.left()
-              if (partway?.duration != null && left != null)
-                Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                  WatchLine((partway.position / partway.duration).toFloat(), Modifier.width(176.dp).clip(CircleShape))
-                  Spacer(Modifier.width(12.dp))
-                  Text(
-                    stringResource(R.string.time_left, left),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Palette.mutedForeground,
+                  IconPill(
+                    Lucide.Ellipsis,
+                    stringResource(R.string.more),
+                    onClick = { titleMenu = true },
+                    selected = true,
+                    shape = CircleShape,
                   )
-                }
+              }
               val state =
                 when {
                   notOut ->
@@ -580,23 +538,47 @@ fun TitleScreen(
               }
             }
           }
+          Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
+            if (meta?.overview != null)
+              Text(
+                meta.overview,
+                style = MaterialTheme.typography.bodyLarge,
+                color = Palette.foreground.copy(alpha = 0.9f),
+                maxLines = 5,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1.3f),
+              )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              meta?.cast?.takeIf { it.isNotEmpty() }?.let { Fact(stringResource(R.string.starring), it.take(4)) }
+              meta
+                ?.directors
+                ?.takeIf { it.isNotEmpty() }
+                ?.let {
+                  Fact(pluralStringResource(R.plurals.director, it.size), it)
+                }
+              meta?.language?.let { Fact(stringResource(R.string.language), listOf(language(it))) }
+            }
+          }
         }
       }
       if (kind == "series" && seasons.isNotEmpty()) {
-        if (nextCard != null)
-          item(key = "next") {
-            NextUp(nextCard, partway != null, daemon::url, Modifier.padding(top = 32.dp)) { onPlay(nextCard.key, null) }
-          }
         item(key = "seasons") {
-          // The pills' own padding hangs into the margin, as the back button's does.
-          Seasons(
-            seasons.map { it.season },
-            season,
-            seasonTabs,
-            Modifier.padding(start = Inset - 10.dp, top = 28.dp, bottom = 10.dp),
-          ) {
-            picked = it
-          }
+          if (seasons.size > 1)
+            // The pills' own padding hangs into the margin, as the back button's does.
+            Seasons(
+              seasons.map { it.season },
+              season,
+              seasonTabs,
+              Modifier.padding(start = Inset - 10.dp, top = 28.dp, bottom = 6.dp),
+            ) {
+              picked = it
+            }
+          else
+            Text(
+              stringResource(R.string.episodes),
+              style = MaterialTheme.typography.headlineSmall,
+              modifier = Modifier.padding(start = Inset, top = 28.dp, bottom = 6.dp),
+            )
         }
         val eps = seasons.firstOrNull { it.season == season }?.episodes ?: emptyList()
         items(eps.size, key = { eps[it].key }) { i ->
@@ -608,6 +590,7 @@ fun TitleScreen(
             mark = watch?.partway(imdbId, e.key),
             watched = e.key in watchedKeys,
             nextUp = e.key == target,
+            catalogue = catalogue,
             onPlay = { onPlay(e.key, null) },
             onMenu = { menu = e },
           )
@@ -722,7 +705,6 @@ private fun RatingsRow(r: Ratings?, order: List<String>?) {
       }
     }
   if (shown.isEmpty() || r == null) return
-  Spacer(Modifier.height(14.dp))
   Row(verticalAlignment = Alignment.CenterVertically) {
     shown.forEachIndexed { i, s ->
       if (i > 0) Spacer(Modifier.width(16.dp))
@@ -747,13 +729,33 @@ private fun RatingsRow(r: Ratings?, order: List<String>?) {
   }
 }
 
+// One of the story's facts, its label in a column of its own.
+@Composable
+private fun Fact(label: String, values: List<String>) {
+  Row {
+    Text(
+      label,
+      style = MaterialTheme.typography.bodyMedium,
+      color = Palette.faint,
+      modifier = Modifier.width(88.dp),
+    )
+    Text(
+      values.joinToString(", "),
+      style = MaterialTheme.typography.bodyMedium,
+      color = Palette.foreground.copy(alpha = 0.75f),
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+    )
+  }
+}
+
 @Composable
 private fun Still(
   src: String?,
   modifier: Modifier = Modifier,
-  badge: String? = null,
   progress: Float? = null,
   watched: Boolean = false,
+  nextUp: Boolean = false,
   muted: Boolean = false,
 ) {
   Box(modifier.aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small).background(Palette.muted)) {
@@ -773,11 +775,27 @@ private fun Still(
           .background(Palette.scrim.copy(alpha = 0.6f), CircleShape),
         contentAlignment = Alignment.Center,
       ) {
-        Icon(Lucide.Check, contentDescription = null, tint = Palette.scrimForeground, modifier = Modifier.size(13.dp))
+        Icon(
+          Lucide.Check,
+          contentDescription = stringResource(R.string.watched),
+          tint = Palette.scrimForeground,
+          modifier = Modifier.size(13.dp),
+        )
       }
-    if (badge != null)
-      Pill(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
-        Text(badge, style = MaterialTheme.typography.labelSmall, color = Palette.scrimForeground, maxLines = 1)
+    if (nextUp)
+      Box(
+        Modifier.align(Alignment.Center)
+          .size(40.dp)
+          .background(Palette.scrim.copy(alpha = 0.55f), CircleShape)
+          .border(2.dp, Palette.scrimForeground, CircleShape),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          PlayFilled,
+          contentDescription = stringResource(R.string.up_next),
+          tint = Palette.scrimForeground,
+          modifier = Modifier.size(16.dp),
+        )
       }
     if (progress != null) WatchLine(progress, Modifier.align(Alignment.BottomStart).fillMaxWidth())
   }
@@ -791,17 +809,23 @@ private fun WatchLine(progress: Float, modifier: Modifier = Modifier) {
   }
 }
 
-// The backdrop behind the hero, set to the right and melting into the page on its left and
-// bottom, so the hero's text stays on near-black. It slides away slower than the page and
-// fades as the remote walks down, gone by the time the episodes are up.
+// The art across the top of the page, melting into it below and on the left, so the title stays
+// on near-black; without any, the gradient a card without a poster has. It slides away slower
+// than the page and fades as the remote walks down, gone by the time the episodes are up.
 @Composable
-private fun Backdrop(src: String, list: LazyListState, modifier: Modifier = Modifier) {
+private fun Backdrop(imdbId: String, src: String?, list: LazyListState) {
+  val (h1, h2) = remember(imdbId) { hues(imdbId) }
   Box(
-    modifier.fillMaxWidth(0.72f).aspectRatio(16f / 9f).graphicsLayer {
-      val y = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else size.height
-      translationY = -y * 0.4f
-      alpha = (1f - y / size.height).coerceIn(0f, 1f)
-    },
+    Modifier.fillMaxWidth()
+      .height(HeroHeight)
+      .graphicsLayer {
+        val y = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset.toFloat() else size.height
+        translationY = -y * 0.4f
+        alpha = (1f - y / size.height).coerceIn(0f, 1f)
+      }
+      .background(
+        Brush.linearGradient(listOf(oklch(0.35f, 0.06f, h1.toFloat()), oklch(0.18f, 0.04f, h2.toFloat()))),
+      ),
   ) {
     AsyncImage(
       model = src,
@@ -809,74 +833,22 @@ private fun Backdrop(src: String, list: LazyListState, modifier: Modifier = Modi
       contentScale = ContentScale.Crop,
       modifier = Modifier.fillMaxSize(),
     )
+    // index.css .title-hero-scrim, its top lighter: there is no nav over it here.
     Box(
       Modifier.fillMaxSize()
         .background(
-          Brush.horizontalGradient(
-            0f to Palette.background,
-            0.45f to Palette.background.copy(alpha = 0.8f),
-            1f to Palette.background.copy(alpha = 0.25f),
+          Brush.verticalGradient(
+            0f to Palette.background.copy(alpha = 0.6f),
+            0.25f to Color.Transparent,
+            0.38f to Color.Transparent,
+            0.72f to Palette.background.copy(alpha = 0.7f),
+            1f to Palette.background,
           ),
         )
-        .background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Palette.background)),
+        .background(
+          Brush.horizontalGradient(0f to Palette.background.copy(alpha = 0.78f), 0.58f to Color.Transparent),
+        ),
     )
-  }
-}
-
-// TitlePage.tsx NextUp: the episode to watch next with what it takes to choose it.
-@Composable
-private fun NextUp(
-  e: EpisodeView,
-  partway: Boolean,
-  url: (String) -> String,
-  modifier: Modifier = Modifier,
-  onPlay: () -> Unit,
-) {
-  Surface(
-    onClick = onPlay,
-    shape = ClickableSurfaceDefaults.shape(MaterialTheme.shapes.medium),
-    colors =
-      ClickableSurfaceDefaults.colors(
-        containerColor = Palette.card.copy(alpha = 0.4f),
-        focusedContainerColor = Palette.accent,
-        contentColor = Palette.foreground,
-        focusedContentColor = Palette.foreground,
-      ),
-    border =
-      ClickableSurfaceDefaults.border(
-        border = Border(BorderStroke(1.dp, Palette.border), shape = MaterialTheme.shapes.medium),
-      ),
-    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
-    modifier = modifier.fillMaxWidth(),
-  ) {
-    Row(Modifier.padding(Inset), verticalAlignment = Alignment.CenterVertically) {
-      Still(e.still?.let(url), Modifier.width(StillWidth), badge = runtime(e.runtimeMin))
-      Spacer(Modifier.width(20.dp))
-      Column(Modifier.weight(1f)) {
-        Text(
-          stringResource(if (partway) R.string.continue_watching else R.string.up_next).uppercase(),
-          style = MaterialTheme.typography.labelSmall,
-          color = Palette.mutedForeground,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-          dots(listOfNotNull(episodeLabel(e.key), e.title).joinToString(" · ")),
-          style = MaterialTheme.typography.titleLarge,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        if (e.overview != null) {
-          Spacer(Modifier.height(8.dp))
-          Text(
-            e.overview,
-            style = MaterialTheme.typography.bodyMedium,
-            color = Palette.foreground.copy(alpha = 0.85f),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-      }
-    }
   }
 }
 
@@ -911,10 +883,11 @@ private fun Seasons(
   }
 }
 
-// Seasons.tsx's episode line, drawn as Next up is: the still with its runtime and progress,
-// the number and name, when it aired, and the overview, with its state at the end; on disk
-// plays, the rest is dimmed and drawn without colour. Every row carries its overview, so the
-// list keeps its height as focus moves down it. A long press is the row's ⋯ menu.
+// Seasons.tsx's episode line: the number, the still with its progress, the name and runtime,
+// where it stands when it is not simply there to watch, and the overview; on disk plays, the
+// rest is dimmed and drawn without colour. The next one to watch carries the play glyph.
+// Every row carries its overview, so the list keeps its height as focus moves down it.
+// A long press is the row's ⋯ menu.
 @Composable
 private fun EpisodeRow(
   e: EpisodeView,
@@ -923,6 +896,8 @@ private fun EpisodeRow(
   mark: WatchView?,
   watched: Boolean,
   nextUp: Boolean,
+  // Nothing of the title is in the library: its episodes are not missing, just not here.
+  catalogue: Boolean,
   onPlay: () -> Unit,
   onMenu: () -> Unit,
 ) {
@@ -936,82 +911,79 @@ private fun EpisodeRow(
         containerColor = Color.Transparent,
         focusedContainerColor = Palette.accent,
         disabledContainerColor = Color.Transparent,
-        contentColor = if (onDisk) Palette.foreground else Palette.mutedForeground.copy(alpha = 0.6f),
+        contentColor = Palette.foreground,
         focusedContentColor = Palette.foreground,
+        disabledContentColor = Palette.foreground,
+      ),
+    // A disabled surface still takes focus, but only its border can show it.
+    border =
+      ClickableSurfaceDefaults.border(
+        focusedDisabledBorder =
+          Border(BorderStroke(2.dp, Palette.mutedForeground), shape = MaterialTheme.shapes.medium),
       ),
     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
     modifier = Modifier.fillMaxWidth(),
   ) {
     val date = e.aired?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-    val aired = date != null && !date.isAfter(LocalDate.now())
     val left = mark?.left()
+    // A disabled surface draws its content at part strength already.
+    val quiet = if (onDisk) Palette.mutedForeground else Palette.foreground
+    val state =
+      when {
+        left != null -> stringResource(R.string.time_left, left)
+        e.active && !e.owned -> stringResource(R.string.downloading)
+        onDisk -> null
+        date == null -> stringResource(R.string.tba)
+        !date.isAfter(LocalDate.now()) ->
+          stringResource(if (catalogue) R.string.not_in_your_library_yet else R.string.missing)
+        date == LocalDate.now().plusDays(1) -> stringResource(R.string.airs_tomorrow)
+        else -> stringResource(R.string.airs, humanDate(date))
+      }
     Row(Modifier.fillMaxWidth().padding(Inset), verticalAlignment = Alignment.CenterVertically) {
+      Text(
+        "${e.episode}",
+        style = MaterialTheme.typography.bodyLarge,
+        color = quiet,
+        modifier = Modifier.width(32.dp),
+      )
       Still(
         still,
         Modifier.width(StillWidth),
-        badge = runtime(e.runtimeMin),
-        progress = mark?.duration?.let { (mark.position / it).toFloat() },
+        progress = if (watched) 1f else mark?.duration?.let { (mark.position / it).toFloat() },
         watched = watched,
+        nextUp = nextUp,
         muted = !onDisk,
       )
       Spacer(Modifier.width(20.dp))
       Column(Modifier.weight(1f)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row {
           Text(
-            "${e.episode}. ${e.title ?: episodeLabel(e.key)}",
-            style = MaterialTheme.typography.titleLarge,
+            e.title ?: episodeLabel(e.key),
+            style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.weight(1f),
           )
-          if (nextUp) {
-            Spacer(Modifier.width(10.dp))
-            Pill {
-              Text(
-                stringResource(R.string.up_next).uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = Palette.foreground,
-              )
-            }
+          runtime(e.runtimeMin)?.let {
+            Text(
+              it,
+              style = MaterialTheme.typography.bodyMedium,
+              color = quiet,
+              modifier = Modifier.padding(start = 16.dp),
+            )
           }
         }
-        if (aired) {
-          Spacer(Modifier.height(4.dp))
-          Text(humanDate(date), style = MaterialTheme.typography.bodySmall, color = Palette.mutedForeground)
-        }
-        if (e.overview != null) {
-          Spacer(Modifier.height(8.dp))
+        if (state != null) Text(state, style = MaterialTheme.typography.bodyMedium, color = quiet)
+        if (e.overview != null)
           Text(
             e.overview,
             style = MaterialTheme.typography.bodyMedium,
-            color = Palette.foreground.copy(alpha = 0.8f),
+            color = quiet,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp),
           )
-        }
-      }
-      when {
-        watched -> State(Lucide.CircleCheck, Palette.success, stringResource(R.string.watched))
-        left != null -> State(Lucide.Clock, Palette.mutedForeground, stringResource(R.string.time_left, left))
-        e.active -> State(Lucide.ArrowDownToLine, Palette.info, stringResource(R.string.downloading))
-        onDisk -> {}
-        aired -> State(Lucide.CircleAlert, Palette.warning.copy(alpha = 0.7f), stringResource(R.string.missing))
-        date == LocalDate.now().plusDays(1) ->
-          State(Lucide.CalendarClock, Palette.mutedForeground, stringResource(R.string.airs_tomorrow))
-        date != null ->
-          State(Lucide.CalendarClock, Palette.mutedForeground, stringResource(R.string.airs, humanDate(date)))
-        else -> State(Lucide.CalendarClock, Palette.mutedForeground, stringResource(R.string.tba))
       }
     }
-  }
-}
-
-// An episode's state at the end of its row: the icon carries the colour, the word stays quiet.
-@Composable
-private fun State(icon: ImageVector, tint: Color, label: String) {
-  Row(Modifier.padding(start = 24.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-    Spacer(Modifier.width(8.dp))
-    Text(label, style = MaterialTheme.typography.labelMedium, color = Palette.mutedForeground, maxLines = 1)
   }
 }

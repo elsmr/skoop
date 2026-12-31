@@ -153,9 +153,13 @@
   <string name="specials">Specials</string>
   <string name="season_n">Season %1$d</string>
   <string name="up_next">Up next</string>
-  <string name="cast">Cast</string>
+  <string name="starring">Starring</string>
+  <plurals name="director">
+    <item quantity="one">Director</item>
+    <item quantity="other">Directors</item>
+  </plurals>
+  <string name="language">Language</string>
   <string name="more">More</string>
-  <string name="from_time">from %1$s</string>
   <string name="watched">Watched</string>
   <string name="missing">Missing</string>
   <string name="airs">Airs %1$s</string>
