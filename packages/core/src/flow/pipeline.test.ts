@@ -659,7 +659,7 @@ test("settings saved while it runs count for the next import, follow and pass", 
 test("a new movie is downloaded into the folder chosen for movies, at once after the choice", async () => {
   const movies = ["a", "b", "c"].map((n) => mkdtempSync(join(tmpdir(), `skoop-${n}-`)));
   const w = await world({ engine: true, movies });
-  unwrap(await w.settings.save({ "disk.save_movies_to": movies[1] }));
+  unwrap(await w.settings.save({ "disk.save_movies_to": movies[1], "disk.min_free_gb": 0 }));
   expect((await w.grab(HARBOR, "AAA")).downloadDir).toBe(join(movies[1] ?? "", PER_DRIVE));
 });
 
