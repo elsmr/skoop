@@ -5,7 +5,7 @@ pub mod stats;
 mod streaming;
 pub mod utils;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -108,6 +108,9 @@ pub(crate) struct ManagedTorrentLocked {
     pub(crate) only_files: Option<Vec<usize>>,
 }
 
+// skoop: files that were renamed while the torrent goes on, by index, each with the path it has now.
+pub type MovedFiles = RwLock<HashMap<usize, PathBuf>>;
+
 #[derive(Default)]
 pub(crate) struct ManagedTorrentOptions {
     pub force_tracker_interval: Option<Duration>,
@@ -115,6 +118,7 @@ pub(crate) struct ManagedTorrentOptions {
     pub peer_read_write_timeout: Option<Duration>,
     pub allow_overwrite: bool,
     pub output_folder: PathBuf,
+    pub moved: Arc<MovedFiles>,
     pub disk_write_queue: Option<DiskWorkQueueSender>,
     pub ratelimits: LimitsConfig,
     pub initial_peers: Vec<SocketAddr>,
@@ -236,6 +240,12 @@ impl ManagedTorrent {
 
     pub fn info_hash(&self) -> Id20 {
         self.shared.info_hash
+    }
+
+    // skoop: the file was renamed to `path`. Its open handle follows by itself; this is
+    // for when it is opened again, and so that deleting the torrent leaves it.
+    pub fn set_moved(&self, file_id: usize, path: PathBuf) {
+        self.shared.options.moved.write().insert(file_id, path);
     }
 
     pub fn only_files(&self) -> Option<Vec<usize>> {

@@ -17,7 +17,7 @@ export const hold = async (path: string, ms: number, { read = false } = {}): Pro
 };
 
 type Bencodable = number | string | Uint8Array | Bencodable[] | { [k: string]: Bencodable };
-const bencode = (x: Bencodable): Uint8Array => {
+export const bencode = (x: Bencodable): Uint8Array => {
   if (typeof x === "number") return Buffer.from(`i${x}e`);
   if (x instanceof Uint8Array) return Buffer.concat([Buffer.from(`${x.length}:`), x]);
   if (typeof x === "string") return bencode(Buffer.from(x));

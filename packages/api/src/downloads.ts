@@ -13,6 +13,7 @@ import {
 import {
   annotate,
   ClientAdd,
+  ClientRenamed,
   log,
   CLIENTS,
   type Db,
@@ -261,13 +262,23 @@ export const downloadRoutes = (ctx: Ctx, afterHook?: () => void) => {
   return {
     "/hooks/:client/:torrent/:event": { POST: hook },
     // The builtin torrent engine lives in this process; other processes'
-    // `builtin` adapter is a client of these three routes.
+    // `builtin` adapter is a client of these routes.
     "/api/client/torrents": {
       GET: guard("torrents", () => respond(pl.downloader("builtin").andThen((d) => d.list()))),
       POST: guard("torrents", (req: Request) =>
         respond(
           body(req, ClientAdd).andThen((b) =>
             pl.downloader("builtin").andThen((d) => d.add(b.release, b).map((clientId) => ({ clientId }))),
+          ),
+        ),
+      ),
+      PATCH: guard("torrents", (req: Request) =>
+        respond(
+          body(req, ClientRenamed).andThen((b) =>
+            pl
+              .downloader("builtin")
+              .andThen((d) => d.renamed?.(b.moves) ?? okAsync(undefined))
+              .map(() => ({ renamed: true })),
           ),
         ),
       ),

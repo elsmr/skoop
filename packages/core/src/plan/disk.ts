@@ -2,7 +2,7 @@ import { access, constants, link, rename, rm, stat, statfs } from "node:fs/promi
 import { dirname, join, relative } from "node:path";
 import type { LibraryFolder } from "@skoop/contract";
 import type { Strategy } from "./import";
-import { isWithin } from "./library";
+import { isWithin, unplugged } from "./library";
 import { attemptAsync, fromSafe, okAsync, type RA, ResultAsync } from "@skoop/std/result";
 
 // Unknown free space is not an error: the caller decides whether to trust it.
@@ -24,10 +24,10 @@ const isDirectory = (dir: string): RA<boolean> =>
 export const sameFilesystem = (a: string, b: string): RA<boolean> =>
   attemptAsync("disk", Promise.all([Bun.file(a).stat(), Bun.file(b).stat()])).map(([sa, sb]) => sa.dev === sb.dev);
 
-// A drive that is not connected, or one that can only be read, takes no import.
-const isWritable = (dir: string): RA<boolean> =>
-  isDirectory(dir).andThen((is) =>
-    is
+// A drive that is not connected, or one that can only be read, takes nothing.
+export const isWritable = (dir: string): RA<boolean> =>
+  unplugged(dir).andThen((gone) =>
+    !gone
       ? attemptAsync("disk", access(dir, constants.W_OK))
           .map(() => true)
           .orElse(() => okAsync(false))
@@ -62,8 +62,6 @@ const reaches = (by: typeof link, from: string, dir: string): RA<boolean> =>
     probed.set(key, answer);
     return answer;
   });
-
-export const linksWithin = (dir: string): RA<boolean> => reaches(link, dir, dir);
 
 // Whether a file in `from` can be placed in `dir` without a copy. An external
 // client's folder may be one Skoop only reads; then the device number has to do.
@@ -155,11 +153,11 @@ export const folderOf = (path: string): RA<LibraryFolder> =>
 // library and organize pass over it.
 export const PER_DRIVE = ".skoop-downloads";
 
-// Where the built-in engine downloads a torrent bound for `root`: its own
-// dir, unless an import from there would copy and `root`'s filesystem can
-// hardlink at all; then a folder on that filesystem, so the import hardlinks.
-export const perDriveDir = (base: string, root: RootFacts | undefined, links: boolean): string =>
-  root && !root.costless && links ? join(root.root, PER_DRIVE) : base;
+// Where the built-in engine downloads a torrent bound for `root`: its own dir,
+// unless an import from there would copy; then a folder on that drive, from
+// which a file is hardlinked, or renamed where there are no hardlinks.
+export const perDriveDir = (base: string, root: RootFacts | undefined): string =>
+  root && !root.costless ? join(root.root, PER_DRIVE) : base;
 
 // perDriveDir for the root an import of `bytes` would pick today. `on` is
 // clients.builtin.per_drive with the hardlink strategy; off, nothing is read.
@@ -174,9 +172,7 @@ export const downloadDirFor = (
   if (!on) return okAsync(base);
   return rootFacts(roots, base, "hardlink", title)
     .map((facts) => facts.find((f) => f.root === pickRoot(facts, bytes, keep)))
-    .andThen((root) =>
-      (root && !root.costless ? linksWithin(root.root) : okAsync(false)).map((links) => perDriveDir(base, root, links)),
-    );
+    .map((root) => perDriveDir(base, root));
 };
 
 // freeBytes of where a download goes. The engine makes a per-drive folder

@@ -109,6 +109,13 @@ impl RqbitSession {
             paused: options.paused.unwrap_or(false),
             initial_peers,
             only_files: options.only_files.map(|f| f.into_iter().map(|i| i as usize).collect()),
+            moved: options
+                .moved
+                .unwrap_or_default()
+                .into_iter()
+                .map(|f| (f.index as usize, f.path.into()))
+                .collect(),
+            safe_names: options.safe_names.unwrap_or(false),
             ..Default::default()
         };
         let response = self.inner.add_torrent(AddTorrent::from_url(url), Some(rqbit_options))
@@ -141,6 +148,13 @@ impl RqbitSession {
             paused: options.paused.unwrap_or(false),
             initial_peers,
             only_files: options.only_files.map(|f| f.into_iter().map(|i| i as usize).collect()),
+            moved: options
+                .moved
+                .unwrap_or_default()
+                .into_iter()
+                .map(|f| (f.index as usize, f.path.into()))
+                .collect(),
+            safe_names: options.safe_names.unwrap_or(false),
             ..Default::default()
         };
         let bytes = bytes::Bytes::from(buffer.as_ref().to_vec());
@@ -174,6 +188,7 @@ impl RqbitSession {
                 uploaded_bytes: stats.uploaded_bytes as i64,
                 download_speed,
                 upload_speed,
+                error: stats.error,
             }))
         } else {
             Ok(None)
@@ -242,6 +257,17 @@ impl RqbitSession {
         } else {
             Ok(false)
         }
+    }
+
+    /// The caller renamed the file to `path`: it is opened there from now on,
+    /// and deleting the torrent leaves it.
+    #[napi]
+    pub fn set_moved(&self, index: u32, file_index: u32, path: String) -> Result<()> {
+        self.inner
+            .get(librqbit::api::TorrentIdOrHash::Id(index as usize))
+            .ok_or_else(|| Error::from_reason(format!("no torrent {index}")))?
+            .set_moved(file_index as usize, path.into());
+        Ok(())
     }
 
     #[napi]

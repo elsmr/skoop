@@ -1,8 +1,11 @@
+import { basename, dirname } from "node:path";
 import { type Adapters, buildAdapters, type Engine, type Images } from "../adapters";
 import type { Config } from "../config";
-import type { Db } from "../db";
+import { type Db, listDownloads } from "../db";
 import { placeDownloads } from "../db/settings";
 import { log } from "../log";
+import { PER_DRIVE } from "../plan/disk";
+import { knowDrive } from "../plan/library";
 import { type Pipeline, pipeline } from "./pipeline";
 
 export type App = { adapters: Adapters; pipeline: Pipeline };
@@ -45,5 +48,8 @@ const adaptersOf = (config: Config, engine?: Engine): Adapters => {
 export const boot = (config: Config, db: Db, engine?: Engine, images?: Images): App => {
   const adapters = adaptersOf(config, engine);
   if (engine) placeDownloads(db, config.clients.builtin.download_dir).mapErr(log.failure);
+  // A drive that is unplugged when Skoop starts is missed too.
+  for (const { downloadDir } of listDownloads(db).unwrapOr([]))
+    if (downloadDir && basename(downloadDir) === PER_DRIVE) knowDrive(dirname(downloadDir));
   return { adapters, pipeline: pipeline(config, adapters, db, images) };
 };

@@ -24,7 +24,7 @@ import { pipeline } from "./pipeline";
 import { openSettings } from "./settings";
 import { attemptAsync, fromSafe, okAsync } from "@skoop/std/result";
 import { tmpdir } from "node:os";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 
 afterEach(() => {
@@ -708,6 +708,43 @@ test("partial import: when the pack finishes every episode is placed once and on
   expect(paths).toEqual([early, expect.stringMatching(/S01E02[^/]*\.mkv$/)]);
   expect(w.rows().map((r) => r.path)).toEqual(paths);
   expect(w.enriched).toEqual(paths);
+});
+
+test("partial import: an episode the client renamed into the library is not placed again when the pack finishes, nor brought back once deleted", async () => {
+  for (const deleted of [false, true]) {
+    const w = await packWorld();
+    w.arrive(1, "one!");
+    w.arrive(2, "tw");
+    w.torrent([4, 2]);
+    unwrap(await w.pl.processAll());
+    const [early = ""] = w.download()?.paths ?? [];
+
+    w.arrive(2, "two!");
+    w.torrent([4, 4]);
+    const t = w.torrents.get("PACK");
+    const [one, two] = t?.files ?? [];
+    if (!t || !one || !two) return expect.unreachable("no pack");
+    rmSync(join(t.downloadDir, one.path));
+    if (deleted) rmSync(early);
+    w.torrents.set("PACK", { ...t, files: [{ ...one, movedTo: early }, two] });
+    unwrap(await w.pl.processAll());
+
+    expect(w.download()?.state).toBe("imported");
+    expect(existsSync(early)).toBe(!deleted);
+    expect(w.download()?.paths).toEqual([...(deleted ? [] : [early]), expect.stringMatching(/S01E02[^/]*\.mkv$/)]);
+  }
+});
+
+test("stuck: a download whose drive is gone waits, however long", async () => {
+  const w = await world();
+  unwrap(await w.settings.save({ "handoff.stuck_after_min": 5 }));
+  const d = await w.grab(HARBOR, "AAA");
+  w.progress(d, 0.5, { driveGone: true });
+  w.later(60);
+  unwrap(await w.pl.processAll());
+  w.later(60);
+  unwrap(await w.pl.processAll());
+  expect(w.state(d)).toBe("downloading");
 });
 
 test("inflight: a pack's episodes still downloading are listed under their keys, and an index built for one goes beside its library file at import", async () => {

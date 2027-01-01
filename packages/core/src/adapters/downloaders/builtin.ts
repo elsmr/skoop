@@ -1,6 +1,6 @@
-import { mkdir, rm } from "node:fs/promises";
-import { join } from "node:path";
-import { patient, replaceFile } from "../../files";
+import { access, constants, mkdir, readdir, rm, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { flush, flushDir, patient, replaceFile } from "../../files";
 import type { TorrentFile as RqbitFile, TorrentStats } from "@skoop/rqbit";
 import * as v from "valibot";
 import { log } from "../../log";
@@ -16,6 +16,7 @@ import {
   type TorrentReader,
 } from "@skoop/contract";
 import { toCheck } from "../check";
+import { type Moved, moveOne, readMoved, resume } from "./moved";
 import { fetchTorrent, hexOf, infoHashOf, keyOf } from "./torrent";
 import {
   attemptAsync,
@@ -59,12 +60,17 @@ const hook: Hook = {
 // under the download dir only for a torrent of two or more files.
 const pathOf = (name: string, files: RqbitFile[], path: string) => (files.length < 2 ? path : join(name, path));
 
-const filesOf = (name: string, files: RqbitFile[]): Torrent["files"] =>
-  files.map((f) => ({
-    path: pathOf(name, files, f.path),
-    bytes: f.length,
-    doneBytes: f.doneBytes,
-  }));
+const filesOf = (name: string, files: RqbitFile[], moved: Moved | undefined): Torrent["files"] =>
+  files.map((f) => {
+    const movedTo = moved?.files.find((m) => m.index === f.index)?.to;
+    return {
+      path: pathOf(name, files, f.path),
+      bytes: f.length,
+      // Whole when it went, whatever became of it in the library.
+      doneBytes: movedTo === undefined ? f.doneBytes : f.length,
+      movedTo,
+    };
+  });
 
 // librqbit counts the bytes each peer sent but keeps no rate, so a rate is
 // the bytes since the previous look. Looks closer than a second (two views
@@ -109,12 +115,15 @@ export type Engine = {
   open(key: string, path: string, opts?: { background?: boolean }): RA<TorrentReader>;
   reannounce(key: string, opts?: { automatic?: boolean }): RA<void>;
   addPeer(key: string, addr: string): RA<boolean>;
+  moveFile(key: string, src: string, dst: string): RA<void>;
+  renamed(moves: { src: string; dst: string }[]): RA<void>;
   remove(key: string, deleteData: boolean): RA<void>;
   pause(key: string, paused: boolean): RA<void>;
   test(): Promise<string>;
-  // Polls for downloaded/seeded edges. The first poll only takes a baseline:
+  // Polls for downloaded/seeded edges, and "file" when one more of a torrent is whole
+  // while the rest still comes. The first poll only takes a baseline:
   // whatever was already finished at startup is the reconcile pass's job.
-  watch(onEvent: (key: string, event: HookEvent) => void, everyMs?: number): () => void;
+  watch(onEvent: (key: string, event: HookEvent | "file") => void, everyMs?: number): () => void;
   stop(): Promise<void>;
 };
 
@@ -127,7 +136,44 @@ type Entry = {
   dir?: string;
   paused?: boolean;
   adding?: boolean;
+  moved?: Moved;
+  // Its drive is not connected.
+  gone?: boolean;
+  // The device its folder was on when it started.
+  dev?: number;
+  // What it was when last seen going.
+  last?: Torrent;
+  retry?: { tries: number; at: number };
 };
+// A full check of its files comes with each retry.
+const RETRY_FORGET_MS = 2 * 3_600_000;
+
+// A folder on a drive, in one that is there: made with that one, it would be on the
+// disk under an unplugged drive. With a file in it, as an empty folder is what such
+// a drive leaves; and on the disk, for one that is pulled out soon after.
+const MARK = ".skoop-drive";
+const makeOne = async (dir: string): Promise<void> => {
+  await mkdir(dir).catch((e: unknown) =>
+    e instanceof Error && "code" in e && e.code === "EEXIST" ? undefined : Promise.reject(e),
+  );
+  const mark = join(dir, MARK);
+  if (await Bun.file(mark).exists()) return;
+  await Bun.write(mark, "Skoop downloads here, and knows by this file that the drive is connected.\n");
+  await flush(mark);
+  await flushDir(dir);
+  await flushDir(dirname(dir));
+};
+const isEmpty = (dir: string): Promise<boolean> =>
+  readdir(dir).then(
+    (names) => names.length === 0,
+    () => true,
+  );
+
+const deviceOf = (dir: string): Promise<number | undefined> =>
+  stat(dir).then(
+    (s) => s.dev,
+    () => undefined,
+  );
 
 export type Timings = { graceMs?: number; attemptMs?: number };
 
@@ -177,6 +223,10 @@ export const engine = (
         session.updateLimits(cfg.download_kbs && cfg.download_kbs * 1000, cfg.upload_kbs && cfg.upload_kbs * 1000);
       const entries = new Map<string, Entry>();
 
+      const dirOf = (e: Entry) => e.dir ?? cfg.download_dir;
+      // In a library folder's own hidden one, on its drive.
+      const isElsewhere = (dir: string | undefined): dir is string => dir !== undefined && dir !== cfg.download_dir;
+
       const toTorrent = (key: string, e: Entry, s: TorrentStats, files: Torrent["files"]): Torrent => {
         const ratio = s.totalBytes > 0 ? s.uploadedBytes / s.totalBytes : 0;
         return {
@@ -190,8 +240,20 @@ export const engine = (
           downloaded: s.finished,
           seeded: s.finished && ratio >= e.seedRatio,
           paused: e.paused,
-          downloadDir: e.dir ?? cfg.download_dir,
+          downloadDir: dirOf(e),
           files,
+          ...(e.moved && wholeOf(files, s.uploadedBytes, e.seedRatio, s.finished)),
+        };
+      };
+      // rqbit counts only the files it was told to fetch, and a moved one is not among them.
+      const wholeOf = (files: Torrent["files"], uploaded: number, seedRatio: number, finished: boolean) => {
+        const size = files.reduce((n, f) => n + f.bytes, 0);
+        const ratio = size > 0 ? uploaded / size : 0;
+        return {
+          progress: size > 0 ? files.reduce((n, f) => n + f.doneBytes, 0) / size : 0,
+          sizeBytes: size,
+          ratio,
+          seeded: finished && ratio >= seedRatio,
         };
       };
 
@@ -204,18 +266,83 @@ export const engine = (
         ratio: 0,
         downloaded: false,
         seeded: false,
-        downloadDir: e.dir ?? cfg.download_dir,
+        downloadDir: dirOf(e),
         files: [],
         queued: true,
       });
 
-      const one = (key: string, e: Entry): RA<Torrent | undefined> => {
-        const id = e.id;
-        return id === undefined
-          ? okAsync(queued(key, e))
-          : attemptAsync(SCOPE, Promise.all([session.getTorrentStats(id), session.getTorrentDetails(id)])).map(
-              ([s, d]) => (s && d ? toTorrent(key, e, s, filesOf(s.name, d.files)) : undefined),
-            );
+      const one = (key: string, e: Entry): RA<Torrent | undefined> =>
+        fromSafe(driveOf(e)).andThen((drive) => {
+          const id = e.id;
+          if (drive === "gone") {
+            if (!e.adding) void fromSafe(letGo(key, true));
+            return okAsync({ ...(e.last ?? queued(key, e)), rateDown: 0, queued: undefined, driveGone: true });
+          }
+          if (e.gone || (id !== undefined && drive === "changed")) void fromSafe(startAgain(key));
+          if (id === undefined) return okAsync(queued(key, e));
+          return attemptAsync(SCOPE, Promise.all([session.getTorrentStats(id), session.getTorrentDetails(id)])).map(
+            ([s, d]) => {
+              if (!s || !d) return undefined;
+              if (s.error !== undefined) {
+                void fromSafe(tryAgain(key, s.error));
+                return { ...(e.last ?? queued(key, e)), rateDown: 0 };
+              }
+              const t = toTorrent(key, e, s, filesOf(s.name, d.files, e.moved));
+              // While it checks its files it says it has none of them.
+              if (t.files.some((f) => f.doneBytes > 0)) update(key, id, { last: t });
+              return t;
+            },
+          );
+        });
+
+      const update = (key: string, id: number | undefined, change: Partial<Entry>) => {
+        const e = entries.get(key);
+        if (e && e.id === id) entries.set(key, { ...e, ...change });
+      };
+
+      // Another device than the one it started on is another drive, or the same one
+      // plugged in again, for which the open files are lost. An empty folder is what
+      // an unplugged drive was mounted on.
+      const driveOf = async (e: Entry): Promise<"here" | "gone" | "changed"> => {
+        const dir = dirOf(e);
+        const dev = await deviceOf(dir);
+        // One elsewhere that is missing was deleted, where its library folder holds anything.
+        if (dev === undefined && isElsewhere(dir)) return (await isEmpty(dirname(dir))) ? "gone" : "here";
+        if (dev === undefined) return e.id !== undefined || e.gone ? "gone" : "here";
+        if (e.dev === undefined || e.dev === dev) return "here";
+        return (await isEmpty(dir)) ? "gone" : "changed";
+      };
+
+      // Out of rqbit, which closes its files, and still in the list.
+      const letGo = async (key: string, gone: boolean) => {
+        const e = entries.get(key);
+        if (!e || e.adding || (gone && e.gone)) return;
+        if (gone)
+          log.warn("builtin: the drive of a download is not connected; it waits", { torrent: key, dir: dirOf(e) });
+        entries.set(key, { ...e, id: undefined, gone });
+        if (e.id !== undefined) await session.deleteTorrent(e.id, false).catch(() => undefined);
+      };
+      const startAgain = async (key: string) => {
+        await letGo(key, false);
+        const e = entries.get(key);
+        if (!e || e.adding || e.id !== undefined) return;
+        log.info("builtin: a download goes on", { torrent: key, dir: dirOf(e) });
+        await restore(e.release, { seedRatio: e.seedRatio, dir: e.dir }).mapErr(log.failure);
+      };
+      // rqbit stops a torrent whose disk fails or is full.
+      const tryAgain = async (key: string, why: string) => {
+        const e = entries.get(key);
+        const now = Date.now();
+        const { tries, at } = e?.retry && now - e.retry.at < RETRY_FORGET_MS ? e.retry : { tries: 0, at: 0 };
+        if (!e || e.adding || now < at) return;
+        entries.set(key, { ...e, retry: { tries: tries + 1, at: now + Math.min(30_000 * 2 ** tries, 3_600_000) } });
+        log.warn("builtin: a download stopped; it is tried again", { torrent: key, err: why });
+        // What a failing drive is often left as.
+        const usable = await access(dirOf(e), constants.W_OK).then(
+          () => true,
+          () => false,
+        );
+        if (usable) await startAgain(key);
       };
 
       const looks = new Map<string, PeerLook>();
@@ -297,9 +424,27 @@ export const engine = (
         source: () => Promise<string | Buffer>,
         release: Release,
         { seedRatio, dir }: AddOpts,
+        was?: Awaited<ReturnType<typeof resume>>,
       ): Promise<number> => {
-        entries.set(key, { id: undefined, seedRatio, release, dir, adding: true });
-        const attempt = (dir === undefined ? Promise.resolve(undefined) : mkdir(dir, { recursive: true }))
+        const { paused, last, retry } = entries.get(key) ?? {};
+        entries.set(key, {
+          id: undefined,
+          seedRatio,
+          release,
+          dir,
+          adding: true,
+          moved: was?.moved,
+          paused,
+          last,
+          retry,
+        });
+        const attempt = (
+          dir === undefined
+            ? Promise.resolve(undefined)
+            : isElsewhere(dir)
+              ? makeOne(dir)
+              : mkdir(dir, { recursive: true })
+        )
           .then(source)
           .then(async (from) => {
             const keeping = () =>
@@ -311,7 +456,17 @@ export const engine = (
                     .catch((e: unknown) => log.failure(failure(SCOPE)(e)));
             // A magnet's metadata may take longer than the daemon runs.
             if (typeof from === "string") await keeping();
-            const how = { overwrite: true, initialPeers: peersOf(from), baseFolder: dir };
+            const dev = await deviceOf(dir ?? cfg.download_dir);
+            const waiting = entries.get(key);
+            if (waiting?.adding) entries.set(key, { ...waiting, dev });
+            const how = {
+              overwrite: true,
+              paused,
+              initialPeers: peersOf(from),
+              baseFolder: dir,
+              safeNames: process.platform === "win32" || isElsewhere(dir),
+              ...(was && { moved: was.at, onlyFiles: was.wanted }),
+            };
             const id = await (typeof from === "string"
               ? session.addTorrent(from, how)
               : session.addTorrentBuffer(from, how));
@@ -337,6 +492,7 @@ export const engine = (
       // What a link led to is kept: it may have expired, or be good for one download, when a restart
       // needs it again. A magnet as its text.
       const keptAt = (hex: string) => join(stateDir, "torrents", `${hex}.torrent`);
+      const movedAt = (hex: string) => join(stateDir, "torrents", `${hex}.moved.json`);
       const keep = async (key: string, source: string | Buffer) => {
         const hex = hexOf(key);
         if (hex === undefined) return;
@@ -355,7 +511,9 @@ export const engine = (
       };
       const forget = async (key: string) => {
         const hex = hexOf(key);
-        if (hex !== undefined) await patient(() => rm(keptAt(hex), { force: true })).catch(() => undefined);
+        if (hex === undefined) return;
+        await patient(() => rm(keptAt(hex), { force: true })).catch(() => undefined);
+        await patient(() => rm(movedAt(hex), { force: true })).catch(() => undefined);
       };
       const known = async (key: string, url: string): Promise<string | Buffer> => {
         const hex = hexOf(key);
@@ -372,16 +530,16 @@ export const engine = (
         );
       };
 
-      const add: Engine["add"] = (release, opts) => {
+      const add = (release: Release, opts: AddOpts, was?: Awaited<ReturnType<typeof resume>>): RA<string> => {
         const key = keyOf(release);
         const { magnet, url } = release;
-        if (magnet && key) return addAs(key, () => Promise.resolve(magnet), release, opts);
+        if (magnet && key) return addAs(key, () => Promise.resolve(magnet), release, opts, was);
         if (!url)
           return errAsync(
             fail(SCOPE, magnet ? `no info hash for ${release.title}` : "release has neither magnet nor url"),
           );
         return key
-          ? addAs(key, () => known(key, url), release, opts)
+          ? addAs(key, () => known(key, url), release, opts, was)
           : fetchTorrent(SCOPE, url).andThen(({ source, infoHash }) =>
               addAs(infoHash, () => Promise.resolve(source), { ...release, infoHash }, opts),
             );
@@ -391,10 +549,11 @@ export const engine = (
         source: () => Promise<string | Buffer>,
         release: Release,
         opts: AddOpts,
+        was?: Awaited<ReturnType<typeof resume>>,
       ): RA<string> => {
         const e = entries.get(key);
         if (e?.id !== undefined || e?.adding) return okAsync(key);
-        const attempt = start(key, source, release, opts);
+        const attempt = start(key, source, release, opts, was);
         return attemptAsync(SCOPE, Promise.race([attempt, Bun.sleep(graceMs)]))
           .map(() => key)
           .orTee(() => {
@@ -402,14 +561,81 @@ export const engine = (
           });
       };
 
+      const restore: Engine["restore"] = (release, opts) => {
+        const key = keyOf(release);
+        const e = key === undefined ? undefined : entries.get(key);
+        if (key === undefined || e?.id !== undefined || e?.adding) return add(release, opts);
+        const wait = (gone: boolean) =>
+          entries.set(key, { ...e, id: undefined, seedRatio: opts.seedRatio, release, dir: opts.dir, gone });
+        const waiting = e ?? { id: undefined, seedRatio: opts.seedRatio, release, dir: opts.dir };
+        return fromSafe(driveOf(waiting)).andThen((drive) => {
+          // Removed in the meantime.
+          if (e && !entries.has(key)) return okAsync(key);
+          if (drive === "gone") {
+            if (!e?.gone) log.warn("builtin: the drive of a download is not connected; it waits", { torrent: key });
+            wait(true);
+            return okAsync(key);
+          }
+          const hex = hexOf(key);
+          return fromSafe(hex === undefined ? Promise.resolve(undefined) : readMoved(movedAt(hex)))
+            .andThen((moved) => fromSafe(moved ? resume(moved) : Promise.resolve(undefined)))
+            .andThen((was) =>
+              was && hex !== undefined
+                ? attemptAsync(SCOPE, replaceFile(movedAt(hex), JSON.stringify(was.moved))).map(() => was)
+                : okAsync(was),
+            )
+            .andThen((was) => {
+              if (e && !entries.has(key)) return okAsync(key);
+              // All of it is gone from the library: nothing is left to share.
+              if (was && was.at.length === 0 && was.wanted.length === 0)
+                return fromSafe(forget(key)).map(() => {
+                  entries.delete(key);
+                  return key;
+                });
+              return add(release, opts, was).orTee(() => {
+                if (!entries.has(key)) wait(false);
+              });
+            });
+        });
+      };
+
+      const moveFile: Engine["moveFile"] = (key, src, dst) =>
+        live(key, async (id) => {
+          const e = entries.get(key);
+          const hex = hexOf(key);
+          const [s, d] = await Promise.all([session.getTorrentStats(id), session.getTorrentDetails(id)]);
+          const files = d?.files ?? [];
+          const at = (f: RqbitFile) => join(e?.dir ?? cfg.download_dir, pathOf(s?.name ?? "", files, f.path));
+          const file = files.find((f) => at(f) === src);
+          if (!e || !file || hex === undefined) return Promise.reject(new Error(`torrent ${key} has no file ${src}`));
+          const count = Math.max(...files.map((f) => f.index)) + 1;
+          const move = { index: file.index, bytes: file.length, from: src, to: dst };
+          const moved = await moveOne(movedAt(hex), e.moved, count, move);
+          session.setMoved(id, file.index, dst);
+          const now = entries.get(key);
+          if (now) entries.set(key, { ...now, moved });
+          return undefined;
+        });
+
+      const renamed: Engine["renamed"] = (moves) => {
+        const now = new Map(moves.map((m) => [m.src, m.dst]));
+        const hits = [...entries].filter(([, e]) => e.moved?.files.some((f) => now.has(f.to)));
+        const follow = async ([key, e]: [string, Entry]) => {
+          const hex = hexOf(key);
+          if (!e.moved || hex === undefined) return;
+          const moved = { ...e.moved, files: e.moved.files.map((f) => ({ ...f, to: now.get(f.to) ?? f.to })) };
+          await replaceFile(movedAt(hex), JSON.stringify(moved));
+          entries.set(key, { ...(entries.get(key) ?? e), moved });
+          if (e.id !== undefined) for (const f of moved.files) session.setMoved(e.id, f.index, f.to);
+        };
+        return attemptAsync(SCOPE, Promise.all(hits.map(follow))).map(() => undefined);
+      };
+
       return {
-        add,
-        restore: (release, opts) =>
-          add(release, opts).orTee(() => {
-            const key = keyOf(release);
-            if (key && !entries.has(key))
-              entries.set(key, { id: undefined, seedRatio: opts.seedRatio, release, dir: opts.dir });
-          }),
+        add: (release, opts) => add(release, opts),
+        restore,
+        moveFile,
+        renamed,
         list,
         swarm,
         open,
@@ -442,15 +668,17 @@ export const engine = (
               `rqbit in-process · ${entries.size} torrents · ↓ ${s.downloadSpeed.toFixed(1)} ↑ ${s.uploadSpeed.toFixed(1)} MiB/s`,
           ),
         watch: (onEvent, everyMs = 2_000) => {
-          const seen = new Map<string, { downloaded: boolean; seeded: boolean }>();
+          const seen = new Map<string, { downloaded: boolean; seeded: boolean; whole: number }>();
           const state = { primed: false };
           const tick = () =>
             void list().map((ts) => {
               for (const t of ts) {
                 const prev = seen.get(t.clientId);
+                const whole = t.files.filter((f) => f.bytes > 0 && f.doneBytes === f.bytes).length;
+                if (state.primed && !t.downloaded && whole > (prev?.whole ?? 0)) onEvent(t.clientId, "file");
                 if (state.primed && t.downloaded && !prev?.downloaded) onEvent(t.clientId, "downloaded");
                 if (state.primed && t.seeded && !prev?.seeded) onEvent(t.clientId, "seeded");
-                seen.set(t.clientId, { downloaded: t.downloaded, seeded: t.seeded });
+                seen.set(t.clientId, { downloaded: t.downloaded, seeded: t.seeded, whole });
               }
               state.primed = true;
             });
@@ -471,6 +699,8 @@ export const builtinLocal = (eng: Engine, cfg: BuiltinCfg): Downloader => ({
   open: eng.open,
   reannounce: eng.reannounce,
   addPeer: eng.addPeer,
+  moveFile: eng.moveFile,
+  renamed: eng.renamed,
   remove: eng.remove,
   pause: eng.pause,
   hook: () => hook,
@@ -479,6 +709,8 @@ export const builtinLocal = (eng: Engine, cfg: BuiltinCfg): Downloader => ({
 });
 
 export const ClientAdd = v.object({ release: Release, seedRatio: v.number(), dir: v.optional(v.string()) });
+
+export const ClientRenamed = v.object({ moves: v.array(v.object({ src: v.string(), dst: v.string() })) });
 
 // Every other process's half: the CLI reaches the engine through the daemon.
 export const builtinRemote = (daemon: { listen: string; url: string; secret: string }, cfg: BuiltinCfg): Downloader => {
@@ -494,6 +726,12 @@ export const builtinRemote = (daemon: { listen: string; url: string; secret: str
         body: JSON.stringify({ release, ...opts }),
       }).map((r) => r.clientId),
     list: () => call(base, v.array(Torrent)),
+    renamed: (moves) =>
+      call(base, v.unknown(), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ moves }),
+      }).map(() => undefined),
     remove: (key, deleteData) =>
       call(`${base}/${encodeURIComponent(key)}${deleteData ? "" : "?keepFiles"}`, v.unknown(), {
         method: "DELETE",

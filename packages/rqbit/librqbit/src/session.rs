@@ -256,6 +256,11 @@ pub struct AddTorrentOptions {
     // download can land on the filesystem of the library it will be hardlinked
     // into while a multi-file torrent still gets its own sub-folder.
     pub base_folder: Option<String>,
+    // skoop: files that are elsewhere, by index, with their paths; see MovedFiles.
+    pub moved: HashMap<usize, PathBuf>,
+    // skoop: names every filesystem takes, for one that refuses what a torrent may
+    // hold; a file that is there under the name the torrent gives keeps it.
+    pub safe_names: bool,
     /// Peer connection options, timeouts etc. If not set, session's defaults will be used.
     pub peer_opts: Option<PeerConnectionOptions>,
 
@@ -1064,7 +1069,7 @@ impl Session {
 
         let mut seen_peers = Vec::new();
 
-        let (metadata, peer_rx) = {
+        let (mut metadata, peer_rx) = {
             match metadata {
                 Some(metadata) => {
                     let mut peer_rx = None;
@@ -1121,14 +1126,28 @@ impl Session {
         )?;
 
         let output_folder = match (opts.output_folder, opts.sub_folder) {
-            (None, None) => opts
-                .base_folder
-                .map(PathBuf::from)
-                .unwrap_or_else(|| self.output_folder.clone())
-                .join(
-                    self.get_default_subfolder_for_torrent(&metadata.info, name.as_deref())?
-                        .unwrap_or_default(),
-                ),
+            (None, None) => {
+                let base = match opts.base_folder {
+                    Some(base) => {
+                        let base = PathBuf::from(base);
+                        // skoop: not made here. A magnet's metadata can take so long that the
+                        // drive it is for is gone by now.
+                        if !base.is_dir() {
+                            bail!("{base:?} is not there");
+                        }
+                        base
+                    }
+                    None => self.output_folder.clone(),
+                };
+                let sub = self
+                    .get_default_subfolder_for_torrent(&metadata.info, name.as_deref())?
+                    .unwrap_or_default();
+                if opts.safe_names {
+                    crate::safe_names::make_safe(&mut metadata, &base, &sub)
+                } else {
+                    base.join(sub)
+                }
+            }
             (Some(o), None) => PathBuf::from(o),
             (Some(_), Some(_)) => {
                 bail!("you can't provide both output_folder and sub_folder")
@@ -1191,6 +1210,7 @@ impl Session {
                     peer_read_write_timeout: peer_opts.read_write_timeout,
                     allow_overwrite: opts.overwrite,
                     output_folder,
+                    moved: Arc::new(RwLock::new(opts.moved)),
                     disk_write_queue: self.disk_write_tx.clone(),
                     ratelimits: opts.ratelimits,
                     initial_peers: opts.initial_peers.clone().unwrap_or_default(),

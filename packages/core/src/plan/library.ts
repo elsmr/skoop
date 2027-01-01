@@ -86,11 +86,25 @@ const keysOf = (item: MediaItem, files: string[]): string[] => keyed(item, files
 export type Sidecar = { path: string; lang?: string; flag?: "forced" | "sdh" };
 export type MediaFile = { key: string; path: string; sidecars: Sidecar[] };
 
+// An unplugged drive can leave the folder it was mounted on: an empty one, of the
+// system's disk. Told from a library that is empty by what was there before: `drives`
+// are the folders seen on a drive in this run, or that had a download on theirs.
+const drives = new Set<string>();
+export const knowDrive = (dir: string) => void drives.add(dir);
+export const unplugged = (dir: string): RA<boolean> =>
+  attemptAsync("library", Promise.all([stat(dir), stat(dirname(dir)), stat(sep), readdir(dir)]))
+    .map(([own, parent, system, names]) => {
+      const mounted = own.dev !== parent.dev || own.dev !== system.dev;
+      if (mounted && names.length > 0) drives.add(dir);
+      return !mounted && names.length === 0 && drives.has(dir);
+    })
+    .orElse(() => okAsync(true));
+
 // A root that cannot be listed is usually a drive that is not mounted.
-const listed = (root: string): RA<string[]> =>
-  attemptAsync("library", readdir(root)).mapErr(() =>
-    fail("library", `cannot read library folder ${root}; is its drive connected?`),
-  );
+const listed = (root: string): RA<string[]> => {
+  const gone = () => fail("library", `cannot read library folder ${root}; is its drive connected?`);
+  return unplugged(root).andThen((is) => (is ? errAsync(gone()) : attemptAsync("library", readdir(root)).mapErr(gone)));
+};
 const names = (root: string): RA<string[]> => listed(root).orElse(() => okAsync([]));
 
 const tagged = (list: (root: string) => RA<string[]>, roots: Roots, item: MediaItem): RA<string[]> =>

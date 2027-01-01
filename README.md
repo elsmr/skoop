@@ -220,12 +220,17 @@ seeding. Every transition is a compare-and-set in SQLite, so hooks, inotify and 
 can race safely. A season pack doesn't wait for the whole torrent: each episode is imported and
 indexed as soon as its file is complete.
 
-Files are hardlinked into the library (copied across drives or on FAT/exFAT), and the torrent is
-removed at the seed ratio. The built-in engine downloads a title bound for another drive into that
-drive's hidden `.skoop-downloads` folder, so it is hardlinked there too (`clients.builtin.per_drive`). A download is refused when it would leave less than `disk.min_free_gb`
-free. When a kind lists several folders, a title is read from all of them, and a download goes
-where there is room, preferring the drive that already holds the title, then the folder chosen in
-Settings › Library (`disk.save_movies_to`, `disk.save_series_to`), then one it can hardlink to. While a drive is unplugged, downloads for its titles wait instead of fetching them again.
+Files are hardlinked into the library, and the torrent is removed at the seed ratio. The built-in
+engine downloads a title bound for another drive into that drive's hidden `.skoop-downloads` folder,
+so it is hardlinked there too (`clients.builtin.per_drive`). exFAT and FAT have no hardlinks: there
+the file is renamed into the library and shared from there. An external client's download is copied
+across drives and on FAT/exFAT.
+
+A download is refused when it would leave less than `disk.min_free_gb` free. When a kind lists
+several folders, a title is read from all of them, and a download goes where there is room,
+preferring the drive that already holds the title, then the folder chosen in Settings › Library
+(`disk.save_movies_to`, `disk.save_series_to`), then one it can hardlink to. While a drive is
+unplugged, its downloads wait and go on when it is back, and its titles are not fetched again.
 
 Indexers that return bare info hashes instead of magnets get the announce URLs under Settings ›
 Trackers, which starts with a few public ones; with that list emptied those downloads find peers
@@ -639,7 +644,7 @@ series = ["/media/Series", "/mnt/external/Series"]   # a list spreads a kind ove
                                                      # every folder right inside it, looked up at the start
 
 [handoff]
-strategy = "hardlink"      # hardlink (a copy across drives or on FAT/exFAT) | copy | move
+strategy = "hardlink"      # hardlink | copy | move
 seed_ratio = 1
 
 [naming]
