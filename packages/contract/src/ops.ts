@@ -621,7 +621,7 @@ export const ops = {
     method: "GET",
     path: "/api/settings/library",
     scope: "settings:read",
-    summary: "The movie and series folders, and where each list comes from.",
+    summary: "The movie and series folders, where each list comes from, and how much room each folder has.",
     output: LibraryView,
   },
   setLibraryRoots: {

@@ -335,6 +335,8 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     );
 
   const keep = () => config.disk.min_free_gb * 1e9;
+  const chosenFor = (kind: MediaItem["kind"]) =>
+    kind === "movie" ? config.disk.save_movies_to : config.disk.save_series_to;
   // Where `d` downloads `bytes` of `w`: undefined for its own dir, else the
   // builtin engine's folder on the drive the import will hardlink into.
   const downloadTo = (d: Downloader, w: Want, bytes: number): RA<string | undefined> => {
@@ -343,7 +345,16 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       .downloadDir()
       .andThen((base) =>
         (on ? foldersOf(lib, w.item) : okAsync([]))
-          .andThen((held) => downloadDirFor(on, base, rootsOf(lib, w.item.kind), held, bytes, keep()))
+          .andThen((held) =>
+            downloadDirFor(
+              on,
+              base,
+              rootsOf(lib, w.item.kind),
+              { held, chosen: chosenFor(w.item.kind) },
+              bytes,
+              keep(),
+            ),
+          )
           .map((dir) => (dir === base ? undefined : dir)),
       );
   };
@@ -1032,10 +1043,12 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     const roots = rootsOf(lib, item.kind);
     const bytes = files.reduce((n, f) => n + f.bytes, 0);
     return foldersOf(lib, item)
-      .andThen((held) => rootFacts(roots, t.downloadDir, strategy(), held, download.paths))
+      .andThen((held) =>
+        rootFacts(roots, t.downloadDir, strategy(), { held, placed: download.paths, chosen: chosenFor(item.kind) }),
+      )
       .map((facts) => pickRoot(facts, bytes, keep()))
       .andThen((root) =>
-        root ? okAsync(root) : errAsync(fail("import", `none of ${roots.join(", ")} exists; is the drive connected?`)),
+        root ? okAsync(root) : errAsync(fail("import", `cannot write to ${roots.join(", ")}; is the drive connected?`)),
       );
   };
 
@@ -1177,10 +1190,24 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
 
   // The three facts a get, a follow or a season grid plans from: what aired,
   // what disk has, what is on its way.
+  // A person asking for it, unlike a follow, is not refused for a drive that is
+  // unplugged, unless Skoop knows the title was on it.
+  const wasOn =
+    ({ imdbId }: MediaItem) =>
+    (root: string): boolean =>
+      Result.combine([listDownloads(db, undefined, imdbId), listEnrichments(db, { pathPrefix: root })])
+        .map(([downloads, enrichments]) =>
+          [
+            ...downloads.flatMap((j) => [...j.paths, ...(j.downloadDir ? [j.downloadDir] : [])]),
+            ...enrichments.filter((e) => e.imdbId === imdbId).map((e) => e.path),
+          ].some((path) => isWithin(path, root)),
+        )
+        .unwrapOr(true);
+
   const facts = (item: MediaItem): RA<Facts> =>
     ResultAsync.combine([
       item.kind === "movie" ? okAsync<Episode[]>([]) : meta.episodes(item.imdbId),
-      owned(lib, item),
+      owned(lib, item, wasOn(item)),
       lift(followDeps.inFlight(item.imdbId)),
     ]).map(([episodes, have, coming]) => ({ episodes, have, active: coming }));
 

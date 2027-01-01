@@ -127,7 +127,15 @@ export type LibraryOverlay = v.InferInput<typeof LibraryOverlay>;
 // changed from the web app; env and config.toml are edited where they live.
 export const LIBRARY_SOURCES = ["env", "config", "web", "default"] as const;
 export type LibrarySource = (typeof LIBRARY_SOURCES)[number];
-export const LibraryRoots = v.object({ paths: v.array(v.string()), source: v.picklist(LIBRARY_SOURCES) });
+// A root as its disk answers: not `usable` when missing or read-only, `free` in bytes.
+export const LibraryFolder = v.object({ path: v.string(), usable: v.boolean(), free: v.optional(v.number()) });
+export type LibraryFolder = v.InferOutput<typeof LibraryFolder>;
+// `folders` are the `paths` in the same order; only the HTTP API asks the disks.
+export const LibraryRoots = v.object({
+  paths: v.array(v.string()),
+  source: v.picklist(LIBRARY_SOURCES),
+  folders: v.optional(v.array(LibraryFolder)),
+});
 export const LibraryView = v.object({ movies: LibraryRoots, series: LibraryRoots });
 export type LibraryView = v.InferOutput<typeof LibraryView>;
 

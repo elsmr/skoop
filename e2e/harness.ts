@@ -498,8 +498,8 @@ const filmVideo = async (dir: string, seconds = 720) => {
 export const seeder = async (o: { seconds?: number; uploadBps?: number } = {}) => {
   const dir = await tempDir("seed");
   const sample = await sampleVideo(dir, o.seconds);
-  const port = 40_000 + Math.floor(Math.random() * 20_000);
-  const session = await RqbitSession.create(dir, { disableDht: true, enableUpnp: false, listenPort: port });
+  const session = await RqbitSession.create(dir, { disableDht: true, enableUpnp: false, listenPort: 0 });
+  const port = session.listenPort;
   if (o.uploadBps) session.updateLimits(undefined, o.uploadBps);
   const seed = async (title: string, content: Uint8Array = sample): Promise<FakeRelease> => {
     const name = `${title}.mkv`;

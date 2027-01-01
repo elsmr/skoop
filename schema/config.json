@@ -20,7 +20,7 @@
               "minItems": 1
             }
           ],
-          "description": "Root folder for movies, or a list of them; one subfolder per movie."
+          "description": "Root folder for movies, or a list of them; one subfolder per movie. One ending in /* is every folder right inside it, looked up when Skoop starts; one that is gone by then counts as taken out of the library."
         },
         "series": {
           "anyOf": [
@@ -35,7 +35,7 @@
               "minItems": 1
             }
           ],
-          "description": "Root folder for series, or a list of them; one subfolder per series, seasons below."
+          "description": "Root folder for series, or a list of them; one subfolder per series, seasons below. /* as for movies."
         }
       },
       "required": [
@@ -43,7 +43,7 @@
         "series"
       ],
       "additionalProperties": false,
-      "description": "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to. Absent: the folders set in the web app.",
+      "description": "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then disk.save_movies_to or disk.save_series_to, then one it can hardlink to. Absent: the folders set in the web app.",
       "default": {
         "movies": [
           "/media/Movies"
@@ -627,6 +627,14 @@
           "type": "number",
           "description": "Free space that must remain in the download dir after a release is added, and on a library root after an import copies into it.",
           "default": 20
+        },
+        "save_movies_to": {
+          "type": "string",
+          "description": "One of library.movies: where new movies go, downloaded straight to that drive where per_drive can. A movie already on another drive stays there, and a full or missing drive is passed over. Default: where there is room, preferring a folder download_dir can hardlink to."
+        },
+        "save_series_to": {
+          "type": "string",
+          "description": "One of library.series: as save_movies_to, for new series."
         }
       },
       "required": [],

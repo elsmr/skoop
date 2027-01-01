@@ -3036,6 +3036,24 @@
         "folder"
       ]
     },
+    "LibraryFolder": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "usable": {
+          "type": "boolean"
+        },
+        "free": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "path",
+        "usable"
+      ]
+    },
     "LibraryOverlay": {
       "type": "object",
       "properties": {
@@ -3091,6 +3109,12 @@
             "default"
           ],
           "type": "string"
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LibraryFolder"
+          }
         }
       },
       "required": [

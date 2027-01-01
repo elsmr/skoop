@@ -66,7 +66,7 @@ export {
   withTrackers,
 } from "./flow/indexers";
 export { activeDownloaders, clearClients, clientsView, saveClients } from "./flow/clients";
-export { effectiveLibrary, libraryView, saveLibrary } from "./flow/library";
+export { effectiveLibrary, libraryView, saveLibrary, withFolders } from "./flow/library";
 export { effectiveQuality, qualityView, saveQuality } from "./flow/quality";
 export { openSettings, type Settings } from "./flow/settings";
 export { playbackView, savePlayback } from "./flow/playback";

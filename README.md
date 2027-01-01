@@ -224,8 +224,8 @@ Files are hardlinked into the library (copied across drives or on FAT/exFAT), an
 removed at the seed ratio. The built-in engine downloads a title bound for another drive into that
 drive's hidden `.skoop-downloads` folder, so it is hardlinked there too (`clients.builtin.per_drive`). A download is refused when it would leave less than `disk.min_free_gb`
 free. When a kind lists several folders, a title is read from all of them, and a download goes
-where there is room, preferring the drive that already holds the title, then one it can hardlink
-to. While a drive is unplugged, downloads for its titles wait instead of fetching them again.
+where there is room, preferring the drive that already holds the title, then the folder chosen in
+Settings › Library (`disk.save_movies_to`, `disk.save_series_to`), then one it can hardlink to. While a drive is unplugged, downloads for its titles wait instead of fetching them again.
 
 Indexers that return bare info hashes instead of magnets get the announce URLs under Settings ›
 Trackers, which starts with a few public ones; with that list emptied those downloads find peers
@@ -635,7 +635,8 @@ still missing.
 ```toml
 [library]
 movies = "/media/Movies"
-series = ["/media/Series", "/mnt/external/Series"]   # a list spreads a kind over drives
+series = ["/media/Series", "/mnt/external/Series"]   # a list spreads a kind over drives; "/mnt/series/*" is
+                                                     # every folder right inside it, looked up at the start
 
 [handoff]
 strategy = "hardlink"      # hardlink (a copy across drives or on FAT/exFAT) | copy | move
@@ -667,6 +668,7 @@ quality = "hd"
 
 [disk]
 min_free_gb = 20
+# save_movies_to = "/mnt/usb/Movies"   # one of library.movies, for new movies; save_series_to likewise
 
 [metadata]
 order = ["tmdb", "omdb", "mdblist", "tvmaze", "cinemeta"]   # keyless ones work without config

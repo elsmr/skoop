@@ -17,7 +17,7 @@ import {
 import type { Download, Downloader, Enricher, Episode, Follow, MediaItem, Metadata, Torrent } from "@skoop/contract";
 import type { Strategy } from "../plan/import";
 import { hold, unwrap } from "../test";
-import { freeBytes } from "../plan/disk";
+import { freeBytes, PER_DRIVE } from "../plan/disk";
 import { keyframesPath, readKeyframes } from "../plan/keyframes";
 import { placeDownloads, PLAYBACK_KEY, putSetting } from "../db/settings";
 import { pipeline } from "./pipeline";
@@ -127,6 +127,7 @@ const keyOf = (item: MediaItem, group: string) => offer(item, group, 0).hash;
 const world = async (
   o: {
     room?: number;
+    movies?: string[];
     series?: string | string[];
     strategy?: Strategy;
     external?: boolean | "only";
@@ -194,7 +195,7 @@ const world = async (
     // The one that takes every release listed here.
     quality: { profile: "uhd" },
     library: {
-      movies: mkdtempSync(join(tmpdir(), "skoop-movies-")),
+      movies: o.movies ?? mkdtempSync(join(tmpdir(), "skoop-movies-")),
       series: o.series ?? mkdtempSync(join(tmpdir(), "skoop-series-")),
     },
     ...(o.strategy && { handoff: { strategy: o.strategy } }),
@@ -653,6 +654,27 @@ test("settings saved while it runs count for the next import, follow and pass", 
   w.later(6);
   unwrap(await w.pl.processAll());
   expect(w.state(stuck)).toBe("failed");
+});
+
+test("a new movie is downloaded into the folder chosen for movies, at once after the choice", async () => {
+  const movies = ["a", "b", "c"].map((n) => mkdtempSync(join(tmpdir(), `skoop-${n}-`)));
+  const w = await world({ engine: true, movies });
+  unwrap(await w.settings.save({ "disk.save_movies_to": movies[1], "disk.min_free_gb": 0 }));
+  expect((await w.grab(HARBOR, "AAA")).downloadDir).toBe(join(movies[1] ?? "", PER_DRIVE));
+});
+
+test("with a drive unplugged, a film asked for goes to another folder, unless it was on that drive", async () => {
+  const here = mkdtempSync(join(tmpdir(), "skoop-here-"));
+  const away = join(tmpdir(), "skoop-unplugged", "Movies");
+  const w = await world({ engine: true, movies: [here, away] });
+  unwrap(await w.settings.save({ "disk.save_movies_to": away, "disk.min_free_gb": 0 }));
+  const { downloads } = unwrap(await w.pl.request(HARBOR, { by: {} }));
+  expect(downloads.map((d) => d.downloadDir)).toEqual([join(here, PER_DRIVE)]);
+
+  w.db.$client.run("UPDATE downloads SET state = 'done', paths = ?", [JSON.stringify([join(away, "Harbor.mkv")])]);
+  expect(await w.pl.request(HARBOR, { by: {} })).toBeErr(
+    expect.objectContaining({ message: expect.stringContaining("is its drive connected?") }),
+  );
 });
 
 test("the engine's downloads keep the folder they started in", async () => {
