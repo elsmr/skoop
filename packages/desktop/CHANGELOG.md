@@ -1,5 +1,14 @@
 # @skoop/desktop
 
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [355855d]
+- Updated dependencies [8d8d310]
+- Updated dependencies [bec9da7]
+  - skoop@0.8.0
+
 ## 0.4.0
 
 ### Minor Changes

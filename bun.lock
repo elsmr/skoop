@@ -49,7 +49,7 @@
     },
     "packages/cli": {
       "name": "skoop",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "bin": {
         "skoop": "src/main.ts",
       },
@@ -103,7 +103,7 @@
     },
     "packages/desktop": {
       "name": "@skoop/desktop",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "dependencies": {
         "skoop": "workspace:*",
       },
@@ -137,7 +137,7 @@
     },
     "packages/tv": {
       "name": "@skoop/tv",
-      "version": "0.6.0",
+      "version": "0.6.1",
     },
     "packages/ui": {
       "name": "@skoop/ui",
@@ -177,7 +177,7 @@
     },
     "packages/web": {
       "name": "@skoop/web",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "dependencies": {
         "@hyperdx/browser": "^0.26.0",
         "@skoop/std": "workspace:*",

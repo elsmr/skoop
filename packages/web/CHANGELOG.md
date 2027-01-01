@@ -1,5 +1,15 @@
 # @skoop/web
 
+## 0.5.0
+
+### Minor Changes
+
+- bec9da7: With several library folders, Settings › Library has a choice where new movies and series are saved, with the free space of each folder. A library folder ending in `/*` in the config file or the environment is every folder right inside it, for a server that mounts drives there. Two folders of one disk that are mounted separately, as in a container, no longer make Skoop keep a second copy of each download.
+
+### Patch Changes
+
+- 355855d: Downloads go straight to another drive on exFAT and NTFS too, and are there once: on exFAT, which has no hardlinks, a finished film is renamed into the library and shared from there. They no longer stand still for minutes while the drive is filled with zeros, and names these drives can't have are changed. When a drive is unplugged its downloads wait and say so, and go on when it is back.
+
 ## 0.4.0
 
 ### Minor Changes

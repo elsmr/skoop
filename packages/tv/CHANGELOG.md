@@ -1,5 +1,11 @@
 # @skoop/tv
 
+## 0.6.1
+
+### Patch Changes
+
+- 8d8d310: Titles still downloading show on the TV, in a row of their own. The brightness of subtitles now also works on the black bars above and below the picture.
+
 ## 0.6.0
 
 ### Minor Changes
