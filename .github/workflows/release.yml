@@ -1,6 +1,7 @@
 name: release
-# A merge to main that carries changesets (.changeset/*.md, from `bunx changeset`)
-# releases each component they move: packaging/version.sh bumps the versions and
+# Run by hand: `gh workflow run release.yml`. Changesets (.changeset/*.md, from `bunx
+# changeset`) gather on main until then; the run releases each component they
+# move: packaging/version.sh bumps the versions and
 # CHANGELOG.md files, that commit goes to main, and each moved component gets a
 # release of its own. The server (packages/cli) is server-v<version>: every
 # binary, SHA256SUMS and the image, and its notes carry the
@@ -8,25 +9,22 @@ name: release
 # tv-v<version> with the APK, the desktop app desktop-v<version> with the Windows
 # installer and the macOS .dmg. macOS and Windows files are signed with Skoop's own
 # certificate (packaging/codesign.ts). Only server releases are the repository's latest.
-# A merge without changesets does nothing. Run by hand it builds one component
-# at a given version; `publish` off only builds.
+# Given a component and a version it builds only that one, and releases it only
+# with `publish` on.
 # Releases are public, as the repository is. The image on ghcr.io has a visibility of its
 # own, set by hand in the package's settings; its mirror on Docker Hub is private.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       component:
-        description: "what to build"
+        description: "changesets: publish everything waiting in .changeset. Or build one component"
         type: choice
-        options: [server, tv, desktop]
-        required: true
+        options: [changesets, server, tv, desktop]
+        default: changesets
       version:
-        description: "x.y.z — stamped into the component; names its release <component>-v<x.y.z> (and the server's image tag)"
-        required: true
+        description: "one component only: x.y.z — stamped into the component; names its release <component>-v<x.y.z> (and the server's image tag)"
       publish:
-        description: "publish the release and push the image"
+        description: "one component only: publish the release and push the image"
         type: boolean
         default: false
 
@@ -56,18 +54,20 @@ jobs:
       - run: bun install --frozen-lockfile
       - id: v
         env:
-          EVENT: ${{ github.event_name }}
           INPUT_COMPONENT: ${{ inputs.component }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_PUBLISH: ${{ inputs.publish }}
         run: |
           set -eu
-          if [ "$EVENT" = workflow_dispatch ]; then
+          if [ "$INPUT_COMPONENT" != changesets ]; then
+            [ -n "$INPUT_VERSION" ] || { echo "::error::$INPUT_COMPONENT needs a version"; exit 1; }
             { echo "$INPUT_COMPONENT=$INPUT_VERSION"; echo "sha=$GITHUB_SHA"; echo "publish=$INPUT_PUBLISH"; } >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # The version bump is pushed to main, and would take another branch's commits along.
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::changesets are released from main only"; exit 1; }
           moved=$(packaging/version.sh)
-          [ -n "$moved" ] || exit 0
+          [ -n "$moved" ] || { echo "::error::no changesets are waiting on main"; exit 1; }
           # bun.lock records each workspace's version.
           bun install
           git config user.name "github-actions[bot]"

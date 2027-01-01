@@ -250,7 +250,9 @@ Four components have their own version, changelog and release: the server `skoop
 `@skoop/desktop` and the TV app `@skoop/tv`. A PR that should ship adds a changeset: `bunx
 changeset`, pick each component it changes, then patch, minor or major, and write the line that
 goes in that package's `CHANGELOG.md`. The web app ships inside the server and the server inside
-the desktop app, so a web changeset patch-bumps both, and a server one the desktop app. On merge, the `release` workflow runs `packaging/version.sh`
+the desktop app, so a web changeset patch-bumps both, and a server one the desktop app. Changesets gather on main; merging releases nothing.
+
+`gh workflow run release.yml` (or "Run workflow" on GitHub) releases everything that is waiting: it runs `packaging/version.sh`
 (`changeset version`, then which versions moved), commits the bumps to main as `dev: release
 server 0.1.4, web 0.1.1` and publishes a release per moved component:
 
@@ -269,9 +271,8 @@ fingerprint is in the README. It needs `SKOOP_CODESIGN_P12` (the key's path) and
 is unsigned (ad hoc on macOS). In the workflow both are secrets, the first one the file in base64.
 A new certificate makes macOS ask again for what it had granted the app, so keep a copy of the key.
 
-A merge without a changeset releases nothing.
-Run by hand (`workflow_dispatch`), it builds one component at a given version and publishes only
-when `publish` is ticked. To test each channel without publishing anything:
+With `-f component=tv -f version=x.y.z` it builds that one component and publishes only with
+`-f publish=true`. To test each channel without publishing anything:
 
 ```sh
 packaging/release.sh                                          # the tarballs; run a Linux one under debian:trixie-slim to check it
