@@ -3,6 +3,7 @@ package io.github.elsmr.skoop.net
 import io.github.elsmr.skoop.wire.AddRequest
 import io.github.elsmr.skoop.wire.AddResult
 import io.github.elsmr.skoop.wire.CardTitle
+import io.github.elsmr.skoop.wire.DownloadRow
 import io.github.elsmr.skoop.wire.Follow
 import io.github.elsmr.skoop.wire.ItemDetail
 import io.github.elsmr.skoop.wire.LibraryRow
@@ -103,6 +104,18 @@ fun SearchHit.asRow() =
     folder = "",
     item = CardTitle(imdbId, kind, title, year, poster, thumb, backdrop, runtimeMin, status, ratings, genres, language),
   )
+
+// Titles known only from a download: nothing of them is in the library until the first file lands.
+fun incoming(rows: List<LibraryRow>, downloads: List<DownloadRow>): List<LibraryRow> {
+  val here = rows.map { it.imdbId }.toSet()
+  return downloads
+    .filter { it.state == "downloading" && it.imdbId !in here }
+    .distinctBy { it.imdbId }
+    .map {
+      val kind = it.item?.kind ?: if (it.episodeKey == null) "movie" else "series"
+      LibraryRow(it.imdbId, kind, folder = "", item = it.item)
+    }
+}
 
 // ---- adding (web title/play.tsx, title/actions.ts) ---------------------------
 

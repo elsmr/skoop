@@ -1,16 +1,21 @@
 package io.github.elsmr.skoop.player
 
 import io.github.elsmr.skoop.net.Outcome
+import io.github.elsmr.skoop.net.incoming
 import io.github.elsmr.skoop.net.landed
 import io.github.elsmr.skoop.net.newEpisodes
 import io.github.elsmr.skoop.net.nextAfter
 import io.github.elsmr.skoop.net.runtime
 import io.github.elsmr.skoop.net.years
+import io.github.elsmr.skoop.wire.DownloadRow
+import io.github.elsmr.skoop.wire.DownloadRowRelease
 import io.github.elsmr.skoop.wire.EpisodeStats
 import io.github.elsmr.skoop.wire.Follow
 import io.github.elsmr.skoop.wire.LibraryRow
 import io.github.elsmr.skoop.wire.MediaSummary
+import io.github.elsmr.skoop.wire.Quality
 import io.github.elsmr.skoop.wire.Skip
+import io.github.elsmr.skoop.wire.SubsSummary
 import io.github.elsmr.skoop.wire.WatchState
 import io.github.elsmr.skoop.wire.WatchView
 import java.time.Instant
@@ -112,6 +117,29 @@ fun main() {
     "hidden before it aired",
     fresh("2026-12-28", watch = none.copy(hidden = mapOf("tt1" to "2026-12-27T08:00:00Z"))),
     1,
+  )
+
+  fun download(id: String, key: String?, state: String = "downloading") =
+    DownloadRow(
+      id = 1.0,
+      imdbId = id,
+      episodeKey = key,
+      state = state,
+      release = DownloadRowRelease("", ""),
+      client = "",
+      clientId = "",
+      paths = emptyList(),
+      progressBytes = 0.0,
+      createdAt = "",
+      updatedAt = "",
+      quality = Quality(hdr = ""),
+      subs = SubsSummary(0.0, 0.0, 0.0),
+    )
+  val queue = listOf(download("tt1", "S01"), download("tt2", "S01"), download("tt2", "S02"), download("tt3", null))
+  same(
+    "a download not in the library yet is a title, once",
+    incoming(listOf(show("2026-12-28")), queue + download("tt4", null, "failed")).map { it.imdbId to it.kind },
+    listOf("tt2" to "series", "tt3" to "movie"),
   )
   println("player: ok")
 }

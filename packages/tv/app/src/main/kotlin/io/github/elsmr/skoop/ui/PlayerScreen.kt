@@ -37,9 +37,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.keepScreenOn
@@ -1159,7 +1162,13 @@ fun PlayerScreen(
     // (https://developer.android.com/media/media3/ui/surface), and the box's
     // compositor blur (FLAG_BLUR_BEHIND) is off on the Google TV Streamer.
     val presentation = rememberPresentationState(player)
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    // The bars are see-through like the picture's hole, with nothing behind them. Painted black,
+    // they would have subtitles blended into them here rather than by the display, as over the
+    // picture, and on an HDR screen the two come out at different brightnesses.
+    Box(
+      Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, blendMode = BlendMode.Clear) },
+      contentAlignment = Alignment.Center,
+    ) {
       PlayerSurface(
         player,
         surfaceType = SURFACE_TYPE_SURFACE_VIEW,

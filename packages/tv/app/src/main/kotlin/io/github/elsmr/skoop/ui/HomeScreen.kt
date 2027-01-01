@@ -82,7 +82,9 @@ import io.github.elsmr.skoop.net.Quick
 import io.github.elsmr.skoop.net.Sort
 import io.github.elsmr.skoop.net.asRow
 import io.github.elsmr.skoop.net.continueWatching
+import io.github.elsmr.skoop.net.incoming
 import io.github.elsmr.skoop.net.newEpisodes
+import io.github.elsmr.skoop.net.onDisk
 import io.github.elsmr.skoop.net.targetKey
 import io.github.elsmr.skoop.net.title
 import io.github.elsmr.skoop.net.view
@@ -132,7 +134,8 @@ fun HomeScreen(
   var adding by remember { mutableStateOf<String?>(null) }
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
-  val all = rows ?: emptyList()
+  val downloads = snap?.downloads.orEmpty()
+  val all = remember(rows, downloads) { rows?.let { it + incoming(it, downloads) }.orEmpty() }
 
   // Search.tsx: the catalogue is asked for once the typing pauses, only by someone who may add,
   // and leaves out what is here, as it is now: an added title moves to the library row once it lands.
@@ -264,7 +267,13 @@ fun HomeScreen(
       val fresh = watch?.let { newEpisodes(all, it, follows.orEmpty(), Instant.now()) }.orEmpty()
       started + fresh.filter { it !in started }
     }
-  val shelves = shelvesFor(all, resume.filter { kind == "all" || it.kind == kind }, kind)
+  val getting =
+    remember(all, downloads) {
+      val ids = downloads.filter { it.state == "downloading" }.map { it.imdbId }.toSet()
+      all.filter { it.imdbId in ids }
+    }
+  val ofKind = { t: LibraryRow -> kind == "all" || t.kind == kind }
+  val shelves = shelvesFor(all, resume.filter(ofKind), getting.filter(ofKind), kind)
   val matched = remember(all, q, watch) { view(all, "all", q, Sort.Title, Quick(), watch) }
   // Search.tsx's groups as rows: what is here (with nothing typed, what Home leads with), then what could be.
   val mine =
@@ -430,15 +439,20 @@ fun HomeScreen(
 }
 
 // The rows a page shows. Continue watching leads when there is something to
-// pick up; Recently added and Top rated are capped so they stay rows rather
+// pick up, then what is on its way; Recently added and Top rated are capped so they stay rows rather
 // than the whole library twice; the library itself follows, A–Z.
 @Composable
-private fun shelvesFor(all: List<LibraryRow>, resume: List<LibraryRow>, kind: String): List<Shelf> {
+private fun shelvesFor(
+  all: List<LibraryRow>,
+  resume: List<LibraryRow>,
+  getting: List<LibraryRow>,
+  kind: String,
+): List<Shelf> {
   val added =
     remember(all, kind) { view(all, kind, "", Sort.Added, Quick(), null).filter { it.addedAt != null }.take(20) }
   val rated =
     remember(all, kind) {
-      view(all, kind, "", Sort.Imdb, Quick(), null).filter { it.item?.ratings?.imdb != null }.take(20)
+      view(all, kind, "", Sort.Imdb, Quick(), null).filter { it.onDisk && it.item?.ratings?.imdb != null }.take(20)
     }
   val az = remember(all) { view(all, "all", "", Sort.Title, Quick(), null) }
   val tail =
@@ -453,6 +467,7 @@ private fun shelvesFor(all: List<LibraryRow>, resume: List<LibraryRow>, kind: St
     }
   return (listOf(
       Shelf(stringResource(R.string.continue_watching), resume, resume = true),
+      Shelf(stringResource(R.string.downloading), getting),
       Shelf(stringResource(R.string.recently_added), added),
       Shelf(stringResource(R.string.top_rated), rated),
     ) + tail)
