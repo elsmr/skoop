@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
@@ -286,15 +286,16 @@ test("where new titles go is set in the app while the environment holds the fold
 
 test("a library folder ending in /* is every folder inside it at the start; none is fine beside another", () => {
   const more = mkdtempSync(join(tmpdir(), "skoop-more-"));
-  for (const name of ["Zolder", "Arjan extra", ".hidden"]) mkdirSync(join(more, name));
+  for (const name of ["Zolder", "Arjan extra", ".hidden", "lost+found"]) mkdirSync(join(more, name));
   writeFileSync(join(more, "file"), "");
   const roots = (movies: unknown) =>
     open(undefined, {}, { SKOOP_LIBRARY__MOVIES: JSON.stringify(movies), SKOOP_LIBRARY__SERIES: "/s" }).config.library
       .movies;
-  expect(roots(["/media/Movies", `${more}/*`])).toEqual([
+  symlinkSync(join(more, "nowhere"), join(more, "broken"));
+  expect(roots(["/media/Movies", join(more, "Zolder"), `${more}/*`])).toEqual([
     "/media/Movies",
-    join(more, "Arjan extra"),
     join(more, "Zolder"),
+    join(more, "Arjan extra"),
   ]);
   expect(roots(["/media/Movies", "/nonexistent/*"])).toEqual(["/media/Movies"]);
   expect(roots("/nonexistent/*")).toEqual(["/nonexistent/*"]);

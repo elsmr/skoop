@@ -37,9 +37,8 @@ const isWritable = (dir: string): RA<boolean> =>
 // Tried rather than inferred: FAT and exFAT have no hardlinks, and two folders
 // of one disk that are mounted apart, as a container's are, share a device
 // number while nothing can be linked or renamed from the one into the other.
-export const LINK_PROBE = ".skoop-link-probe-";
-const reaches = (by: typeof link, from: string, dir: string): RA<boolean> => {
-  const name = `${LINK_PROBE}${crypto.randomUUID()}`;
+const probe = (by: typeof link, from: string, dir: string): RA<boolean> => {
+  const name = `.skoop-link-probe-${crypto.randomUUID()}`;
   const [src, dst] = [join(from, name), join(dir, `${name}.2`)];
   return fromSafe(
     Bun.write(src, "", { createPath: false })
@@ -52,6 +51,17 @@ const reaches = (by: typeof link, from: string, dir: string): RA<boolean> => {
       .finally(() => Promise.allSettled([rm(src, { force: true }), rm(dst, { force: true })])),
   );
 };
+
+// Once per pair of folders, while these are the same folders: the daemon watches
+// the download folder, and a pass that leaves a trace there starts the next.
+const probed = new Map<string, RA<boolean>>();
+const reaches = (by: typeof link, from: string, dir: string): RA<boolean> =>
+  attemptAsync("disk", Promise.all([stat(from), stat(dir)])).andThen((stats) => {
+    const key = JSON.stringify([by.name, from, dir, ...stats.map((s) => [s.dev, s.ino])]);
+    const answer = probed.get(key) ?? probe(by, from, dir);
+    probed.set(key, answer);
+    return answer;
+  });
 
 export const linksWithin = (dir: string): RA<boolean> => reaches(link, dir, dir);
 
@@ -83,13 +93,13 @@ export type RootFacts = {
 // mount point of an unplugged drive. A download already partly placed, or made
 // on a root's drive, stays there; otherwise a root with room (`keep` left
 // free), then the one already holding the title, then the one chosen for new
-// titles, then one the import takes no space on, then the emptiest; the
+// titles if it has room, then one the import takes no space on, then the emptiest; the
 // configured order breaks ties. When nothing has room the best is still
 // picked, and the write says why.
 export const pickRoot = (facts: RootFacts[], bytes: number, keep: number): string | undefined => {
   const fits = (f: RootFacts) => f.free === undefined || f.free - (f.costless ? 0 : bytes) >= keep;
   const key = (f: RootFacts) =>
-    [f.holdsDownload, fits(f), f.holdsTitle, f.chosen, f.costless].map(Number).concat(f.free ?? 0);
+    [f.holdsDownload, fits(f), f.holdsTitle, f.chosen && fits(f), f.costless].map(Number).concat(f.free ?? 0);
   const before = (a: RootFacts, b: RootFacts) => {
     const kb = key(b);
     return key(a).reduce((d, x, i) => d || (kb[i] ?? 0) - x, 0);

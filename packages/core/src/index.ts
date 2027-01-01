@@ -113,7 +113,7 @@ export {
   type Pipeline,
   releaseKey,
 } from "./flow/pipeline";
-export { freeBytes, gb, LINK_PROBE, sameFilesystem } from "./plan/disk";
+export { freeBytes, gb, sameFilesystem } from "./plan/disk";
 export { isStrategy, type Applied, type Move } from "./plan/import";
 export {
   filesOf,

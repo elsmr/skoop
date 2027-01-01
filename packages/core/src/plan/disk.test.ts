@@ -53,6 +53,10 @@ test("the chosen root takes new titles while it has room, and not one that anoth
   expect(pickRoot(roots, 15 * GB, 20 * GB)).toBe("/dl-drive");
   expect(pickRoot([at("/a", { holdsTitle: true }), at("/usb", { chosen: true })], GB, 0)).toBe("/a");
   expect(pickRoot([at("/a"), at("/usb", { chosen: true, usable: false })], GB, 0)).toBe("/a");
+  // A smaller release may still fit, and is then looked for where the most room is.
+  expect(pickRoot([at("/a", { free: 90 * GB }), at("/usb", { chosen: true, free: 5 * GB })], 80 * GB, 20 * GB)).toBe(
+    "/a",
+  );
 });
 
 test("rootFacts: a download made on a root's drive stays there when another root is chosen meanwhile", async () => {

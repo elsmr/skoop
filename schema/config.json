@@ -20,7 +20,7 @@
               "minItems": 1
             }
           ],
-          "description": "Root folder for movies, or a list of them; one subfolder per movie. One ending in /* is every folder right inside it, looked up when Skoop starts."
+          "description": "Root folder for movies, or a list of them; one subfolder per movie. One ending in /* is every folder right inside it, looked up when Skoop starts; one that is gone by then counts as taken out of the library."
         },
         "series": {
           "anyOf": [

@@ -223,7 +223,7 @@ const Raw = v.strictObject({
     doc(
       v.strictObject({
         movies: roots(
-          "Root folder for movies, or a list of them; one subfolder per movie. One ending in /* is every folder right inside it, looked up when Skoop starts.",
+          "Root folder for movies, or a list of them; one subfolder per movie. One ending in /* is every folder right inside it, looked up when Skoop starts; one that is gone by then counts as taken out of the library.",
         ),
         series: roots(
           "Root folder for series, or a list of them; one subfolder per series, seasons below. /* as for movies.",
@@ -775,14 +775,19 @@ export const applyEnv = (raw: Table, env: NodeJS.ProcessEnv = process.env) =>
       ),
   );
 
+// What a drive has of its own beside the folders people make.
+const NOT_FOLDERS = /^(\.|lost\+found$|\$RECYCLE\.BIN$|System Volume Information$)/i;
+// One that is there and cannot be read counts: it is a drive in trouble, not one that is gone.
 const folders = (parent: string): string[] =>
-  attempt("config", () =>
-    readdirSync(parent)
-      .filter((name) => !name.startsWith("."))
-      .map((name) => resolve(parent, name))
-      .filter((path) => statSync(path, { throwIfNoEntry: false })?.isDirectory())
-      .toSorted(),
-  ).unwrapOr([]);
+  attempt("config", () => readdirSync(parent, { withFileTypes: true }))
+    .unwrapOr([])
+    .filter((e) => !NOT_FOLDERS.test(e.name))
+    .filter((e) => {
+      if (!e.isSymbolicLink()) return e.isDirectory();
+      return attempt("config", () => statSync(resolve(parent, e.name)).isDirectory()).unwrapOr(false);
+    })
+    .map((e) => resolve(parent, e.name))
+    .toSorted();
 
 // A library folder "/more/movies/*" is every folder right inside /more/movies,
 // for a host that mounts a drive on each. Looked up once, at the start: a drive
@@ -795,7 +800,7 @@ export const withRootPatterns = (raw: Table): Table =>
     const isPattern = (x: unknown): x is string => typeof x === "string" && /[\\/]\*$/.test(x);
     if (!given.some(isPattern)) return acc;
     const found = given.flatMap((x) => (isPattern(x) ? folders(dirname(x)) : [x]));
-    return found.length ? setPath(acc, ["library", kind], found) : acc;
+    return found.length ? setPath(acc, ["library", kind], [...new Set(found)]) : acc;
   }, raw);
 
 export type ConfigIssue = { key: string; why: string };
