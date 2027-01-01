@@ -9,6 +9,11 @@ export declare class RqbitSession {
   getTorrentDetails(index: number): Promise<TorrentDetails | null>;
   pauseTorrent(index: number): Promise<boolean>;
   startTorrent(index: number): Promise<boolean>;
+  /**
+   * The caller renamed the file to `path`: it is opened there from now on, and deleting the
+   * torrent leaves it.
+   */
+  setMoved(index: number, fileIndex: number, path: string): void;
   listTorrents(): Array<number>;
   waitUntilInitialized(index: number): Promise<boolean>;
   deleteTorrent(index: number, deleteFiles: boolean): Promise<boolean>;
@@ -52,6 +57,16 @@ export interface RqbitAddTorrentOptions {
   initialPeers?: Array<string>;
   /** Only these files (metainfo indexes, as `TorrentFile.index`) download. */
   onlyFiles?: Array<number>;
+  /** Files that were renamed before, each with its path now: read there, never written. One that is not there is an error. */
+  moved?: Array<MovedFile>;
+  /** Names every filesystem takes; a file that is there under the torrent's own keeps it. */
+  safeNames?: boolean;
+}
+
+export interface MovedFile {
+  /** As `TorrentFile.index`. */
+  index: number;
+  path: string;
 }
 
 export interface RqbitOpenFileOptions {
@@ -94,6 +109,8 @@ export interface TorrentStats {
   uploadedBytes: number;
   downloadSpeed: number;
   uploadSpeed: number;
+  /** Why it stopped, a disk that is gone among others; `startTorrent` checks its files and goes on. */
+  error?: string;
 }
 
 export interface TorrentFile {

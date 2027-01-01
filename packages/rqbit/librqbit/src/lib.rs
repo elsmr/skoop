@@ -59,6 +59,7 @@ mod merge_streams;
 mod peer_connection;
 mod peer_info_reader;
 mod read_buf;
+mod safe_names;
 mod session;
 mod session_persistence;
 pub mod session_stats;

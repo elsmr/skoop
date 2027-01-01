@@ -1,6 +1,7 @@
 use std::{
     fs::OpenOptions,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use anyhow::Context;
@@ -8,12 +9,16 @@ use tracing::warn;
 
 use crate::{
     storage::StorageFactoryExt,
-    torrent_state::{ManagedTorrentShared, TorrentMetadata},
+    torrent_state::{ManagedTorrentShared, MovedFiles, TorrentMetadata},
 };
 
 use crate::storage::{StorageFactory, TorrentStorage};
 
-use super::opened_file::OpenedFile;
+use super::{
+    at::{read_at, write_at},
+    far::{path_beside, Far, NEAR},
+    opened_file::OpenedFile,
+};
 
 #[derive(Default, Clone, Copy)]
 pub struct FilesystemStorageFactory {}
@@ -29,6 +34,7 @@ impl StorageFactory for FilesystemStorageFactory {
         Ok(FilesystemStorage {
             output_folder: shared.options.output_folder.clone(),
             opened_files: Default::default(),
+            moved: shared.options.moved.clone(),
         })
     }
 
@@ -40,6 +46,7 @@ impl StorageFactory for FilesystemStorageFactory {
 pub struct FilesystemStorage {
     pub(super) output_folder: PathBuf,
     pub(super) opened_files: Vec<OpenedFile>,
+    pub(super) moved: Arc<MovedFiles>,
 }
 
 impl FilesystemStorage {
@@ -51,6 +58,7 @@ impl FilesystemStorage {
                 .map(|f| f.take_clone())
                 .collect::<anyhow::Result<Vec<_>>>()?,
             output_folder: self.output_folder.clone(),
+            moved: self.moved.clone(),
         })
     }
 }
@@ -58,73 +66,64 @@ impl FilesystemStorage {
 impl TorrentStorage for FilesystemStorage {
     fn pread_exact(&self, file_id: usize, offset: u64, buf: &mut [u8]) -> anyhow::Result<()> {
         let of = self.opened_files.get(file_id).context("no such file")?;
-        #[cfg(target_family = "unix")]
-        {
-            use std::os::unix::fs::FileExt;
-            Ok(of
-                .file
-                .read()
-                .as_ref()
-                .context("file is None")?
-                .read_exact_at(buf, offset)?)
+        let g = of.file.read();
+        let file = g.as_ref().context("file is None")?;
+        if let Some(far) = of.far.lock().as_ref() {
+            if !far.is_in_file(offset + buf.len() as u64) {
+                return Ok(far.read(file, offset, buf)?);
+            }
         }
-        #[cfg(target_family = "windows")]
-        {
-            use std::os::windows::fs::FileExt;
-            let g = of.file.read();
-            let f = g.as_ref().context("file is None")?;
-            f.seek_read(buf, offset)?;
-            Ok(())
+        read_at(file, offset, buf)?;
+        if let Some(over) = &of.over {
+            let end = offset + buf.len() as u64;
+            for (&at, chunk) in over.lock().range(..end) {
+                let (from, to) = (at.max(offset), (at + chunk.len() as u64).min(end));
+                if from < to {
+                    buf[(from - offset) as usize..(to - offset) as usize]
+                        .copy_from_slice(&chunk[(from - at) as usize..(to - at) as usize]);
+                }
+            }
         }
-        #[cfg(not(any(target_family = "unix", target_family = "windows")))]
-        {
-            use std::io::{Read, Seek, SeekFrom};
-            let mut g = of.file.write();
-            let mut f = g.as_ref().context("file is None")?;
-            f.seek(SeekFrom::Start(offset))?;
-            Ok(f.read_exact(buf)?)
-        }
+        Ok(())
     }
 
     fn pwrite_all(&self, file_id: usize, offset: u64, buf: &[u8]) -> anyhow::Result<()> {
         let of = self.opened_files.get(file_id).context("no such file")?;
-        #[cfg(target_family = "unix")]
-        {
-            use std::os::unix::fs::FileExt;
-            Ok(of
-                .file
-                .read()
-                .as_ref()
-                .context("file is None")?
-                .write_all_at(buf, offset)?)
+        let g = of.file.read();
+        let file = g.as_ref().context("file is None")?;
+        if let Some(over) = &of.over {
+            over.lock().insert(offset, buf.to_vec());
+            return Ok(());
         }
-        #[cfg(target_family = "windows")]
-        {
-            use std::os::windows::fs::FileExt;
-            let mut remaining = buf.len();
-            let g = of.file.read();
-            let f = g.as_ref().context("file is None")?;
-            while remaining > 0 {
-                remaining -= f.seek_write(buf, offset)?;
+        let mut waiting = of.far.lock();
+        if let Some(far) = waiting.as_mut() {
+            far.write(file, offset, buf)?;
+            if far.is_whole() {
+                *waiting = None;
             }
-            Ok(())
+            return Ok(());
         }
-        #[cfg(not(any(target_family = "unix", target_family = "windows")))]
-        {
-            use std::io::{Read, Seek, SeekFrom, Write};
-            let mut g = of.file.write();
-            let mut f = g.as_ref().context("file is None")?;
-            f.seek(SeekFrom::Start(offset))?;
-            Ok(f.write_all(buf)?)
-        }
+        drop(waiting);
+        Ok(write_at(file, offset, buf)?)
     }
 
-    fn remove_file(&self, _file_id: usize, filename: &Path) -> anyhow::Result<()> {
-        Ok(std::fs::remove_file(self.output_folder.join(filename))?)
+    fn remove_file(&self, file_id: usize, filename: &Path) -> anyhow::Result<()> {
+        // skoop: one that was moved away is no longer the torrent's to delete.
+        if self.moved.read().contains_key(&file_id) {
+            return Ok(());
+        }
+        let path = self.output_folder.join(filename);
+        let _ = std::fs::remove_file(path_beside(&path));
+        Ok(std::fs::remove_file(path)?)
     }
 
     fn ensure_file_length(&self, file_id: usize, len: u64) -> anyhow::Result<()> {
-        Ok(self.opened_files[file_id]
+        let of = &self.opened_files[file_id];
+        // skoop: it grows as it is written.
+        if of.far.lock().is_some() {
+            return Ok(());
+        }
+        Ok(of
             .file
             .write()
             .as_ref()
@@ -140,6 +139,7 @@ impl TorrentStorage for FilesystemStorage {
                 .map(|f| f.take_clone())
                 .collect::<anyhow::Result<Vec<_>>>()?,
             output_folder: self.output_folder.clone(),
+            moved: self.moved.clone(),
         }))
     }
 
@@ -163,6 +163,16 @@ impl TorrentStorage for FilesystemStorage {
     ) -> anyhow::Result<()> {
         let mut files = Vec::<OpenedFile>::new();
         for file_details in metadata.file_infos.iter() {
+            // skoop: one that was moved away is opened there, to read: it was whole
+            // when it went, and what is under that name now may be someone's own.
+            if let Some(path) = self.moved.read().get(&files.len()) {
+                let f = OpenOptions::new()
+                    .read(true)
+                    .open(path)
+                    .with_context(|| format!("error opening {path:?}, where it was moved"))?;
+                files.push(OpenedFile::moved(f, path));
+                continue;
+            }
             let mut full_path = self.output_folder.clone();
             let relative_path = &file_details.relative_filename;
             full_path.push(relative_path);
@@ -172,6 +182,7 @@ impl TorrentStorage for FilesystemStorage {
                 continue;
             };
             std::fs::create_dir_all(full_path.parent().context("bug: no parent")?)?;
+            let _ = std::fs::remove_file(path_beside(&full_path));
             let f = if shared.options.allow_overwrite {
                 OpenOptions::new()
                     .create(true)
@@ -194,7 +205,17 @@ impl TorrentStorage for FilesystemStorage {
                     })?;
                 OpenOptions::new().read(true).write(true).open(&full_path)?
             };
-            files.push(OpenedFile::new(f));
+            let end = f.metadata()?.len();
+            // skoop: on the disk at once. NTFS pulled out before keeps a name that nothing
+            // can open or delete, and the torrent would never start again.
+            if end == 0 {
+                let _ = f.sync_all();
+            }
+            let of = OpenedFile::new(f, &full_path);
+            if file_details.len > end + NEAR && of.without_holes()? {
+                *of.far.lock() = Some(Far::new(&full_path, end, file_details.len));
+            }
+            files.push(of);
         }
 
         self.opened_files = files;

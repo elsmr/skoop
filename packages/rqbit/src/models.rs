@@ -11,6 +11,18 @@ pub struct RqbitAddTorrentOptions {
     pub initial_peers: Option<Vec<String>>,
     /// Only these files (metainfo indexes, as `TorrentFile.index`) download.
     pub only_files: Option<Vec<u32>>,
+    /// Files that were renamed before, each with its path now: read there, never written. One that
+    /// is not there is an error.
+    pub moved: Option<Vec<MovedFile>>,
+    /// Names every filesystem takes; a file that is there under the torrent's own keeps it.
+    pub safe_names: Option<bool>,
+}
+
+#[napi(object)]
+pub struct MovedFile {
+    /// As `TorrentFile.index`.
+    pub index: u32,
+    pub path: String,
 }
 
 #[napi(object)]
@@ -48,6 +60,8 @@ pub struct TorrentStats {
     pub uploaded_bytes: i64,
     pub download_speed: f64,
     pub upload_speed: f64,
+    /// Why it stopped, a disk that is gone among others; `startTorrent` checks its files and goes on.
+    pub error: Option<String>,
 }
 
 #[napi(object)]
