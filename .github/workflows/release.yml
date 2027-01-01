@@ -193,7 +193,7 @@ jobs:
           packageName: io.github.elsmr.skoop
           releaseFiles: packages/tv/app/build/outputs/bundle/release/app-release.aab
           # Play's name for the internal testing track of the Android TV form factor.
-          tracks: tv:qa
+          tracks: tv:internal
           releaseName: ${{ needs.version.outputs.tv }}
 
   # UNPROVEN: written while Actions could not run; each command worked on a Mac, except
