@@ -4,11 +4,12 @@ import { can } from "@/auth/session";
 import { ORGANIZE } from "@/routes";
 import { useState } from "react";
 import { toast, Button, IconButton, Locked, Skeleton } from "@skoop/ui";
+import { size } from "@/shared/format";
 import { useFetched, useTask } from "@/shared/hooks";
 import { m as msg } from "@/paraglide/messages";
 import { PathInput } from "./PathInput";
-import { Advanced, lockedBy, Setting, SettingsForm, SettingsPage } from "./Setting";
-import type { LibraryView } from "@skoop/contract";
+import { Advanced, lockedBy, Setting, SettingsForm, SettingsPage, useStore } from "./Setting";
+import type { LibraryFolder, LibraryView } from "@skoop/contract";
 import { roots } from "@/api/settings";
 
 const NAME = { movies: msg.movies, series: msg.series };
@@ -24,8 +25,7 @@ const lock = (key: Key, source: LibraryView["movies"]["source"]) =>
 const cleaned = (paths: string[]) => paths.map((p) => p.trim()).filter(Boolean);
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((p, i) => p === b[i]);
 
-const Folders = () => {
-  const [view, setView] = useFetched(() => roots.get());
+const Folders = ({ view, setView }: { view: LibraryView | undefined; setView: (view: LibraryView) => void }) => {
   // The kinds the user edited; the rest show what is saved.
   const [edits, setDraft] = useState<Partial<Record<Key, string[]>>>({});
   const [busy, run] = useTask();
@@ -119,48 +119,98 @@ const Folders = () => {
   );
 };
 
+const nameOf = (path: string) => path.split(/[\\/]/).findLast(Boolean) ?? path;
+// By its own name where that tells it from the others. `chosen` may be on a
+// drive that is not there now.
+export const saveOptions = (folders: LibraryFolder[], chosen: unknown) => {
+  const all =
+    typeof chosen !== "string" || folders.some((f) => f.path === chosen)
+      ? folders
+      : [...folders, { path: chosen, usable: false, free: undefined }];
+  const distinct = new Set(all.map((f) => nameOf(f.path).toLowerCase())).size === all.length;
+  return all.map(({ path, usable, free }) => {
+    const name = distinct ? nameOf(path) : path;
+    return {
+      value: path,
+      label: !usable
+        ? msg.save_to_gone({ name })
+        : free === undefined
+          ? name
+          : msg.save_to_free({ name, free: size(free) }),
+    };
+  });
+};
+
+// Only a kind with several folders leaves something to choose.
+const SaveTo = ({ view }: { view: LibraryView }) => {
+  const { of } = useStore();
+  const kinds = KEYS.flatMap((kind) => {
+    const options = saveOptions(view[kind].folders ?? [], of(`disk.save_${kind}_to`).value);
+    return options.length > 1 ? [{ kind, options }] : [];
+  });
+  return (
+    kinds.length > 0 && (
+      <SettingsForm title={msg.save_to()} about={msg.save_to_hint()}>
+        {kinds.map(({ kind, options }) => (
+          <Setting
+            key={kind}
+            k={`disk.save_${kind}_to`}
+            label={NAME[kind]()}
+            as="choice"
+            options={[{ value: "", label: msg.save_to_auto() }, ...options]}
+          />
+        ))}
+      </SettingsForm>
+    )
+  );
+};
+
 // As vocabulary/naming.ts in core fills them in.
 const FIELDS = "title, year, imdb, tmdb, tvdb, ext";
 const EPISODE_FIELDS = `series, s00e00, season, s00, episode, e00, episodeTitle, ${FIELDS}`;
 
-export const LibraryTab = () => (
-  <div className="space-y-8">
-    <Folders />
-    <SettingsPage>
-      <SettingsForm title={msg.naming_title()} about={msg.naming_hint()}>
-        <Setting
-          k="naming.preset"
-          label={msg.naming_like()}
-          as="choice"
-          options={[
-            { value: "jellyfin", label: "Jellyfin" },
-            { value: "plex", label: "Plex" },
-          ]}
-        />
-        <Advanced>
+export const LibraryTab = () => {
+  const [view, setView] = useFetched(() => roots.get());
+  return (
+    <div className="space-y-8">
+      <Folders view={view} setView={setView} />
+      <SettingsPage>
+        {view && <SaveTo view={view} />}
+        <SettingsForm title={msg.naming_title()} about={msg.naming_hint()}>
           <Setting
-            k="naming.movie"
-            label={msg.naming_movie()}
-            hint={msg.naming_own_hint({ fields: FIELDS })}
-            mono
-            placeholder="{title | clean} ({year})/{title | clean} ({year}).{ext}"
+            k="naming.preset"
+            label={msg.naming_like()}
+            as="choice"
+            options={[
+              { value: "jellyfin", label: "Jellyfin" },
+              { value: "plex", label: "Plex" },
+            ]}
           />
-          <Setting
-            k="naming.episode"
-            label={msg.naming_episode()}
-            hint={msg.naming_own_hint({ fields: EPISODE_FIELDS })}
-            mono
-            placeholder="{series | clean}/Season {s00}/{series | clean} {s00e00}.{ext}"
-          />
-          <Setting
-            k="images.cache_mb"
-            label={msg.images_cache()}
-            hint={msg.images_cache_hint()}
-            as="number"
-            unit={msg.unit_mb()}
-          />
-        </Advanced>
-      </SettingsForm>
-    </SettingsPage>
-  </div>
-);
+          <Advanced>
+            <Setting
+              k="naming.movie"
+              label={msg.naming_movie()}
+              hint={msg.naming_own_hint({ fields: FIELDS })}
+              mono
+              placeholder="{title | clean} ({year})/{title | clean} ({year}).{ext}"
+            />
+            <Setting
+              k="naming.episode"
+              label={msg.naming_episode()}
+              hint={msg.naming_own_hint({ fields: EPISODE_FIELDS })}
+              mono
+              placeholder="{series | clean}/Season {s00}/{series | clean} {s00e00}.{ext}"
+            />
+            <Setting
+              k="images.cache_mb"
+              label={msg.images_cache()}
+              hint={msg.images_cache_hint()}
+              as="number"
+              unit={msg.unit_mb()}
+            />
+          </Advanced>
+        </SettingsForm>
+      </SettingsPage>
+    </div>
+  );
+};

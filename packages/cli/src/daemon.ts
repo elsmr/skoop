@@ -1,5 +1,5 @@
 import { watch as fsWatch } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { type Api, type ApiDeps, api } from "@skoop/api";
 import type { Event, HookEvent, Download } from "@skoop/contract";
 import {
@@ -27,6 +27,7 @@ import {
   seconds,
   serverId,
   signingKey,
+  LINK_PROBE,
   subtitleProviders,
   underTest,
   withTrackers,
@@ -301,13 +302,18 @@ const start = (
   );
 
   const trigger = debounce(3_000, 10_000, () => void fromSafe(pass("fs event")));
+  // Skoop's own probe for hardlinks is no news: a pass makes one, so it would
+  // start the next.
+  const onFile = (_: string, file: string | null) => {
+    if (!file || !basename(file).startsWith(LINK_PROBE)) trigger();
+  };
   // A dir that cannot be watched (network mount, inotify limit) is a
   // warning: hooks and the timer still cover it. Errors after setup
   // (a client's temp file vanishing mid-scan, EACCES on a subdir) must not
   // take the process down either.
   const watchAll = (ds: string[]) =>
     ds.flatMap((dir) =>
-      attempt("daemon", () => fsWatch(dir, { recursive: true }, trigger)).match(
+      attempt("daemon", () => fsWatch(dir, { recursive: true }, onFile)).match(
         (w) => {
           w.on("error", (e) => log.warn("watch error", { dir, err: e.message }));
           log.info("watching", { dir });

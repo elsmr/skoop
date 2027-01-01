@@ -653,11 +653,18 @@ data class LibraryEntry(
   val addedAt: String? = null,
 )
 
+@Serializable data class LibraryFolder(val path: String, val usable: Boolean, val free: Double? = null)
+
 @Serializable data class LibraryOverlay(val movies: List<String>? = null, val series: List<String>? = null)
 
 @Serializable data class LibraryPage(val rows: List<LibraryRow>, val total: Int)
 
-@Serializable data class LibraryRoots(val paths: List<String>, val source: String)
+@Serializable
+data class LibraryRoots(
+  val paths: List<String>,
+  val source: String,
+  val folders: List<LibraryFolder>? = null,
+)
 
 @Serializable
 data class LibraryRow(

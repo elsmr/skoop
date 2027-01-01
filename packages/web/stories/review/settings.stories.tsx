@@ -43,6 +43,26 @@ export const Server = servers({ builtin: true, servers: [NAS, AWAY], current: "t
 export const ServerElsewhere = servers({ builtin: false, servers: [NAS, AWAY], current: NAS.url });
 export const ServerOnlyThisComputer = servers({ builtin: true, servers: [], current: "this-computer" });
 export const Library = tab("library");
+export const LibraryOnSeveralDrives = tab("library", {
+  "/api/settings/library": {
+    movies: {
+      paths: ["/media/Movies", "/more/movies/Arjan extra"],
+      source: "env",
+      folders: [
+        { path: "/media/Movies", usable: true, free: 212e9 },
+        { path: "/more/movies/Arjan extra", usable: true, free: 3.1e12 },
+      ],
+    },
+    series: {
+      paths: ["/media/Series", "/more/series/Arjan extra"],
+      source: "env",
+      folders: [
+        { path: "/media/Series", usable: true, free: 212e9 },
+        { path: "/more/series/Arjan extra", usable: false },
+      ],
+    },
+  },
+});
 export const Metadata = tab("metadata");
 // The tab in use is in sight among those that do not fit.
 export const OnAPhone: Story = {

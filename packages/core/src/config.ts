@@ -1,6 +1,6 @@
 import { homedir, networkInterfaces } from "node:os";
-import { existsSync } from "node:fs";
-import { posix, win32 } from "node:path";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { dirname, posix, resolve, win32 } from "node:path";
 import * as v from "valibot";
 import {
   Client,
@@ -222,10 +222,14 @@ const Raw = v.strictObject({
   library: v.optional(
     doc(
       v.strictObject({
-        movies: roots("Root folder for movies, or a list of them; one subfolder per movie."),
-        series: roots("Root folder for series, or a list of them; one subfolder per series, seasons below."),
+        movies: roots(
+          "Root folder for movies, or a list of them; one subfolder per movie. One ending in /* is every folder right inside it, looked up when Skoop starts.",
+        ),
+        series: roots(
+          "Root folder for series, or a list of them; one subfolder per series, seasons below. /* as for movies.",
+        ),
       }),
-      "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then one it can hardlink to. Absent: the folders set in the web app.",
+      "Where the organized media lives. Skoop never writes outside these roots. With several roots for a kind, a title is read from all of them and an import goes where it has room, preferring the drive that already holds the title, then disk.save_movies_to or disk.save_series_to, then one it can hardlink to. Absent: the folders set in the web app.",
     ),
     LIBRARY_DEFAULTS,
   ),
@@ -300,6 +304,13 @@ const Raw = v.strictObject({
         ),
         20,
       ),
+      save_movies_to: v.optional(
+        doc(
+          v.string(),
+          "One of library.movies: where new movies go, downloaded straight to that drive where per_drive can. A movie already on another drive stays there, and a full or missing drive is passed over. Default: where there is room, preferring a folder download_dir can hardlink to.",
+        ),
+      ),
+      save_series_to: v.optional(doc(v.string(), "One of library.series: as save_movies_to, for new series.")),
     }),
     {},
   ),
@@ -763,6 +774,29 @@ export const applyEnv = (raw: Table, env: NodeJS.ProcessEnv = process.env) =>
         raw,
       ),
   );
+
+const folders = (parent: string): string[] =>
+  attempt("config", () =>
+    readdirSync(parent)
+      .filter((name) => !name.startsWith("."))
+      .map((name) => resolve(parent, name))
+      .filter((path) => statSync(path, { throwIfNoEntry: false })?.isDirectory())
+      .toSorted(),
+  ).unwrapOr([]);
+
+// A library folder "/more/movies/*" is every folder right inside /more/movies,
+// for a host that mounts a drive on each. Looked up once, at the start: a drive
+// that goes while Skoop runs has to be missed, or its titles are fetched again.
+// A kind left with no folder at all keeps the pattern, which doctor then reports.
+export const withRootPatterns = (raw: Table): Table =>
+  ["movies", "series"].reduce((acc, kind) => {
+    const value = getPath(acc, ["library", kind]);
+    const given: unknown[] = Array.isArray(value) ? value : [value];
+    const isPattern = (x: unknown): x is string => typeof x === "string" && /[\\/]\*$/.test(x);
+    if (!given.some(isPattern)) return acc;
+    const found = given.flatMap((x) => (isPattern(x) ? folders(dirname(x)) : [x]));
+    return found.length ? setPath(acc, ["library", kind], found) : acc;
+  }, raw);
 
 export type ConfigIssue = { key: string; why: string };
 

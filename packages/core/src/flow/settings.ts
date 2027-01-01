@@ -25,13 +25,15 @@ import {
   type Sources,
   type Table,
   withoutLogin,
+  withRootPatterns,
 } from "../config";
 import type { Db } from "../db";
 import { CONFIG_KEY, getSetting, putSetting } from "../db/settings";
 import { log } from "../log";
 import { validateTemplate } from "../vocabulary/naming";
 import { namedProfile } from "../vocabulary/quality";
-import { usableDir } from "./library";
+import { samePath } from "../plan/disk";
+import { effectiveLibrary, usableDir } from "./library";
 import { effectiveQuality } from "./quality";
 import { attempt, err, lift, okAsync, type R, type RA, Result, traverse } from "@skoop/std/result";
 
@@ -186,6 +188,16 @@ const why = ({ key, value, next, running, db }: Checked): string | undefined => 
       (sample) => (sample.endsWith(".mkv") ? undefined : "must end in .{ext}"),
       (f) => f.message,
     );
+  if (key === "disk.save_movies_to" || key === "disk.save_series_to")
+    return effectiveLibrary(next, db).match(
+      (library) => {
+        const roots = key === "disk.save_movies_to" ? library.movies : library.series;
+        return roots.some((root) => samePath(root, String(value)))
+          ? undefined
+          : `must be one of the library folders: ${roots.join(", ")}`;
+      },
+      (f) => f.message,
+    );
   if (path[0] === "titles") {
     if (!/^tt\d+$/.test(path[1] ?? "")) return "must be under an IMDb id, like titles.tt0000001.quality";
     return effectiveQuality(next, db).match(
@@ -279,7 +291,7 @@ export type Settings = {
 };
 
 export const openSettings = (sources: Sources, db: Db): R<Settings> => {
-  const operator = applyEnv(sources.file, sources.env);
+  const operator = withRootPatterns(applyEnv(sources.file, sources.env));
   const fromEnv = applyEnv({}, sources.env);
   return Result.combine([
     parseConfig({}),

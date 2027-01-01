@@ -15,6 +15,7 @@ import {
   defaultTrackers,
   clientsView,
   libraryView,
+  withFolders,
   playbackView,
   savePlayback,
   deleteIndexer,
@@ -203,13 +204,13 @@ export const settingsHandlers = (
     // Read by anyone: Play now shows only while it is on.
     getPlayback: () => lift(playbackView(config, db)),
     setPlayback: ({ body }) => lift(savePlayback(config, db, body)),
-    getLibraryRoots: () => lift(libraryView(config, db)),
+    getLibraryRoots: () => lift(libraryView(config, db)).andThen(withFolders),
     // resolve() drops `..` and a trailing slash, so a root is stored one way.
     setLibraryRoots: ({ body: o }) =>
       saveLibrary(config, db, {
         ...(o.movies !== undefined && { movies: o.movies.map((p) => resolve(p)) }),
         ...(o.series !== undefined && { series: o.series.map((p) => resolve(p)) }),
-      }),
+      }).andThen(withFolders),
     // Browsing the host's folders is the owner's business, like setting them.
     listDirs: ({ query }) => fromSafe(dirs(query.path)),
     // Local checks only unless ?remote: those call every configured service.

@@ -3,7 +3,7 @@ import { buildAdapters, ffprobeCheck, subtitleProviders } from "../adapters";
 import { type Config, hookUrl, paths, TOKEN_NOTICE_DAYS, tokenDaysLeft } from "../config";
 import type { Db } from "../db";
 import { listFollows } from "../db";
-import { freeBytes, gb, hardlinks } from "../plan/disk";
+import { freeBytes, gb, hardlinks, linksWithin } from "../plan/disk";
 import { allRoots, overlapping } from "../plan/library";
 import { isStale } from "../plan/scope";
 import { type Check, type Downloader, type Group, GROUPS } from "@skoop/contract";
@@ -73,7 +73,15 @@ const hardlinkCheck = (config: Config, library: Config["library"], downloaders: 
               .downloadDir()
               .andThen((dl) =>
                 ResultAsync.combine(
-                  allRoots(library).map((root) => hardlinks(dl, root).map((ok) => ({ root, ok }))),
+                  allRoots(library).map((root) =>
+                    hardlinks(dl, root)
+                      .andThen((ok) =>
+                        !ok && d.name === "builtin" && config.clients.builtin.per_drive
+                          ? linksWithin(root)
+                          : okAsync(ok),
+                      )
+                      .map((ok) => ({ root, ok })),
+                  ),
                 ).map((roots) => ({ dl, copies: roots.filter((r) => !r.ok).map((r) => r.root) })),
               )
               .match(
@@ -83,7 +91,7 @@ const hardlinkCheck = (config: Config, library: Config["library"], downloaders: 
                     ok: copies.length === 0 || "warn",
                     detail:
                       copies.length === 0
-                        ? `${dl} hardlinks into every library folder`
+                        ? "a download takes its space once in every library folder"
                         : `imports from ${dl} into ${copies.join(", ")} will copy (2x disk until seeded): another filesystem, or one without hardlinks (FAT, exFAT)`,
                   },
                 ],

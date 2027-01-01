@@ -3,9 +3,10 @@ import { access, mkdir } from "node:fs/promises";
 import { type Config, LIBRARY_DEFAULTS } from "../config";
 import type { Db } from "../db";
 import { LibraryOverlay, invalid, type LibraryView } from "@skoop/contract";
+import { folderOf } from "../plan/disk";
 import { overlapping } from "../plan/library";
 import { getSetting, LIBRARY_KEY, putSetting } from "../db/settings";
-import { attemptAsync, errAsync, lift, type R, type RA, traverse } from "@skoop/std/result";
+import { attemptAsync, errAsync, lift, type R, type RA, ResultAsync, traverse } from "@skoop/std/result";
 
 // Where a library root comes from, in order of precedence. config.toml and
 // env are the operator's word; the web app only gets a say while the file
@@ -30,6 +31,15 @@ export const libraryView = (config: Config, db: Db, env: NodeJS.ProcessEnv = pro
 // applies to the next import, scan or check without a restart.
 export const effectiveLibrary = (config: Config, db: Db): R<Config["library"]> =>
   libraryView(config, db).map((view) => ({ movies: view.movies.paths, series: view.series.paths }));
+
+// The view with what each root's disk says now.
+export const withFolders = (view: LibraryView): RA<LibraryView> =>
+  ResultAsync.combine(KEYS.map((k) => ResultAsync.combine(view[k].paths.map(folderOf)))).map(
+    ([movies = [], series = []]) => ({
+      movies: { ...view.movies, folders: movies },
+      series: { ...view.series, folders: series },
+    }),
+  );
 
 // Created if missing (a bind mount is usually empty at first), then the
 // same writability test doctor runs.

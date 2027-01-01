@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
@@ -65,6 +65,8 @@ const TABLE: Record<string, Row> = {
   "players.jellyfin.api_key": secret("k", jellyfin),
   "players.plex.url": now("http://nas:32400", plex),
   "players.plex.token": secret("k", plex),
+  "disk.save_movies_to": now("/media/Movies"),
+  "disk.save_series_to": now("/media/Series"),
   "enrich.deadline_days": now(3),
   "enrich.subtitles.languages": now(["nl"]),
   "enrich.subtitles.providers": now(["subdl"]),
@@ -127,6 +129,7 @@ test("every key has a field in the web app's settings", () => {
     OIDC: ["auth.oidc"],
     SCIM: ["auth.scim"],
     at: ["auth.oidc", "auth.scim"],
+    kind: ["movies", "series"],
   };
   const expand = (key: string): string[] => {
     const [whole, name = ""] = /\$\{([^}]+)\}/.exec(key) ?? [];
@@ -262,6 +265,39 @@ test("a value the daemon could not start or be reached with is refused", async (
   );
   await taken.stop(true);
   expect(s.view().settings.filter((x) => x.source !== "default")).toEqual([]);
+});
+
+test("where new titles go is set in the app while the environment holds the folders, and only to one of them", async () => {
+  const s = open(
+    undefined,
+    {},
+    {
+      SKOOP_LIBRARY__MOVIES: '["/media/Movies","/more/movies"]',
+      SKOOP_LIBRARY__SERIES: "/media/Series",
+    },
+  );
+  const key = "disk.save_movies_to";
+  expect(await s.save({ [key]: "/more/series" })).toBeErr(refusal(key, "/media/Movies, /more/movies"));
+  expect(await s.save({ [key]: "/more/movies" })).toBeOk(expect.anything());
+  expect(s.config.disk.save_movies_to).toBe("/more/movies");
+  unwrap(await s.save({ [key]: null }));
+  expect(s.config.disk.save_movies_to).toBeUndefined();
+});
+
+test("a library folder ending in /* is every folder inside it at the start; none is fine beside another", () => {
+  const more = mkdtempSync(join(tmpdir(), "skoop-more-"));
+  for (const name of ["Zolder", "Arjan extra", ".hidden"]) mkdirSync(join(more, name));
+  writeFileSync(join(more, "file"), "");
+  const roots = (movies: unknown) =>
+    open(undefined, {}, { SKOOP_LIBRARY__MOVIES: JSON.stringify(movies), SKOOP_LIBRARY__SERIES: "/s" }).config.library
+      .movies;
+  expect(roots(["/media/Movies", `${more}/*`])).toEqual([
+    "/media/Movies",
+    join(more, "Arjan extra"),
+    join(more, "Zolder"),
+  ]);
+  expect(roots(["/media/Movies", "/nonexistent/*"])).toEqual(["/media/Movies"]);
+  expect(roots("/nonexistent/*")).toEqual(["/nonexistent/*"]);
 });
 
 test("keys that are not settable here say where they are, and unknown ones that they are unknown", async () => {
