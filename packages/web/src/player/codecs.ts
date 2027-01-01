@@ -1,5 +1,6 @@
 import { m as msg } from "@/paraglide/messages";
 import { native } from "@/player/hls";
+import { idrOnly } from "@/player/openGop";
 import type { Stream, MediaFile } from "@skoop/contract";
 
 const tester = typeof document === "undefined" ? undefined : document.createElement("video");
@@ -91,7 +92,9 @@ export const plan = (file: MediaFile, audioIdx: number): Source => {
   const audio = file.audio[audioIdx];
   const ac = audio ? AUDIO_CODEC[audio.codec] : undefined;
   const audioOk = audio === undefined || can(mime(vc, ac));
-  if (MP4.has(file.container) && audioOk && audioIdx === 0) return { mode: "direct" };
+  // Those Firefoxes seek in an open-GOP file by decoding from its first frame. The remux needs an index, which may never come.
+  const slow = file.video.codec === "hevc" && file.indexed && idrOnly();
+  if (MP4.has(file.container) && audioOk && audioIdx === 0 && !slow) return { mode: "direct" };
   return remux(file, vc, audio);
 };
 

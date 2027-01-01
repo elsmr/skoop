@@ -841,6 +841,7 @@
   "cannot_decode_hevc": "This browser cannot decode HEVC here; it needs a hardware decoder (Safari, or Chrome/Firefox on a machine with one).",
   "cannot_decode": "This browser cannot decode {codec}.",
   "cannot_stream": "This browser cannot stream {codecs}.",
+  "cannot_start_here": "This browser loads the video but cannot start it here. Try another browser, or play it from the beginning.",
   "forced": "Forced",
   "settings_indexers": "Settings › Indexers",
   "ask_owner_for_indexer": "ask the owner to add one in Settings › Indexers",

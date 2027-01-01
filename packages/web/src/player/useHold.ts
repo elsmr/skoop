@@ -5,11 +5,12 @@ import { useCallback, useRef } from "react";
 // has playback now, and says so itself. Anything else is the browser refusing.
 export const interrupted = (f: { cause?: unknown }) => f.cause instanceof DOMException && f.cause.name === "AbortError";
 
+// A hole this short does not end what is in hand: where two loaded stretches meet, a few frames can be missing (openGop.ts).
+export const HOLE = 0.5;
 // Seconds of media buffered past the playhead.
-export const ahead = (v: HTMLVideoElement) => {
-  const { buffered: b, currentTime: t } = v;
-  const at = [...Array(b.length).keys()].find((i) => b.start(i) <= t + 0.5 && t <= b.end(i));
-  return at === undefined ? 0 : b.end(at) - t;
+export const ahead = ({ buffered: b, currentTime: t }: Pick<HTMLVideoElement, "buffered" | "currentTime">) => {
+  const end = [...Array(b.length).keys()].reduce((to, i) => (b.start(i) <= to + HOLE ? Math.max(to, b.end(i)) : to), t);
+  return end - t;
 };
 // The browser resumes from a stall on the first frame it gets, so a segment
 // arriving late shows as a flicker of spinner and video; instead a stall
