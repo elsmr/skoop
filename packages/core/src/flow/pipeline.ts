@@ -1190,10 +1190,24 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
 
   // The three facts a get, a follow or a season grid plans from: what aired,
   // what disk has, what is on its way.
+  // A person asking for it, unlike a follow, is not refused for a drive that is
+  // unplugged, unless Skoop knows the title was on it.
+  const wasOn =
+    ({ imdbId }: MediaItem) =>
+    (root: string): boolean =>
+      Result.combine([listDownloads(db, undefined, imdbId), listEnrichments(db, { pathPrefix: root })])
+        .map(([downloads, enrichments]) =>
+          [
+            ...downloads.flatMap((j) => [...j.paths, ...(j.downloadDir ? [j.downloadDir] : [])]),
+            ...enrichments.filter((e) => e.imdbId === imdbId).map((e) => e.path),
+          ].some((path) => isWithin(path, root)),
+        )
+        .unwrapOr(true);
+
   const facts = (item: MediaItem): RA<Facts> =>
     ResultAsync.combine([
       item.kind === "movie" ? okAsync<Episode[]>([]) : meta.episodes(item.imdbId),
-      owned(lib, item),
+      owned(lib, item, wasOn(item)),
       lift(followDeps.inFlight(item.imdbId)),
     ]).map(([episodes, have, coming]) => ({ episodes, have, active: coming }));
 

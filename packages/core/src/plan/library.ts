@@ -4,7 +4,7 @@ import { isImdbId, type Kind, type MediaItem, type LibraryEntry } from "@skoop/c
 import { inSpan } from "../telemetry";
 import { parseRelease, isVideo, isSubtitle } from "../vocabulary/parse";
 import { tagOf } from "./subtitles";
-import { attemptAsync, fail, fromSafe, okAsync, traverse, type RA, ResultAsync } from "@skoop/std/result";
+import { attemptAsync, errAsync, fail, fromSafe, okAsync, traverse, type RA, ResultAsync } from "@skoop/std/result";
 
 // Disk is the only source of truth for what the library holds: the
 // `[imdbid-…]` tag on a folder says what it is, the file names say which
@@ -168,8 +168,9 @@ export const libraryIds = (roots: Roots): RA<Set<MediaItem["imdbId"]>> =>
 
 // Episode keys ("S03E05") for a show, [MOVIE] for a present movie. What
 // decides downloads, so an unreadable root fails it: with a drive unplugged,
-// its episodes would look missing and be fetched again.
-export const owned = (roots: Roots, item: MediaItem): RA<Set<string>> =>
-  tagged(listed, roots, item)
+// its episodes would look missing and be fetched again. With `wasOn`, only one
+// that held some of the title does.
+export const owned = (roots: Roots, item: MediaItem, wasOn: (root: string) => boolean = () => true): RA<Set<string>> =>
+  tagged((root) => listed(root).orElse((f) => (wasOn(root) ? errAsync(f) : okAsync([]))), roots, item)
     .andThen(filesIn)
     .map((perFolder) => new Set(perFolder.flatMap((files) => keysOf(item, files.filter(isVideo)))));
