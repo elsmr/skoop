@@ -34,6 +34,7 @@ export const metaOf = (t: Meta): string[] =>
 export const stalledWords = msg.waiting_for_peers;
 
 const HOLD: Record<NonNullable<Extract<CardStatus, { kind: "download" }>["hold"]>, () => string> = {
+  drive: msg.drive_gone,
   metadata: msg.fetching_metadata,
   paused: msg.paused,
   stalled: stalledWords,

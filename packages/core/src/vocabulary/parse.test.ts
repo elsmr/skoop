@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Parsed } from "@skoop/contract";
-import { parseRelease, standaloneEpisode } from "./parse";
+import { isSubtitle, isVideo, parseRelease, standaloneEpisode } from "./parse";
 
 const cases: [string, Partial<Parsed>][] = [
   [
@@ -52,6 +52,16 @@ describe("parseRelease", () => {
       expect(got).toMatchObject(expected);
     });
   }
+});
+
+test("what macOS keeps beside a file on exFAT is neither a video nor a subtitle", () => {
+  expect(["a/Film.mkv", "._odd/Film.mkv", "a/._Film.mkv", "._Film.mkv"].map(isVideo)).toEqual([
+    true,
+    true,
+    false,
+    false,
+  ]);
+  expect(["Film.en.srt", "._Film.en.srt"].map(isSubtitle)).toEqual([true, false]);
 });
 
 test("standaloneEpisode", () => {

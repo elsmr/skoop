@@ -64,24 +64,30 @@ export const inFlightWords = (t: Title, playsNow?: string, now = Date.now()) => 
   const episodes = t.kind === "series" ? readyOf(t) : undefined;
   const count = episodes ? msg.tray_episodes_ready(episodes) : msg.tray_downloaded({ percent: percent(s.ratio) });
   const parts =
-    s.hold === "stalled"
-      ? (episodes?.done ?? 0) > 0
-        ? [count, msg.tray_waiting_rest()]
-        : [stalledWords(), msg.tray_nobody_sharing()]
-      : s.hold === "metadata"
-        ? [msg.tray_finding()]
-        : s.hold === "paused"
-          ? [count, msg.paused()]
-          : [
-              count,
-              playsNow === undefined
-                ? ""
-                : playsNow
-                  ? msg.tray_plays_now({ what: playsNow })
-                  : msg.tray_movie_plays_now(),
-              s.left === undefined ? "" : msg.tray_left({ time: left(s.left) }),
-            ];
-  return { text: parts.filter(Boolean).join(" · "), ratio: s.ratio, waiting: s.hold === "stalled" };
+    s.hold === "drive"
+      ? [count, msg.drive_gone()]
+      : s.hold === "stalled"
+        ? (episodes?.done ?? 0) > 0
+          ? [count, msg.tray_waiting_rest()]
+          : [stalledWords(), msg.tray_nobody_sharing()]
+        : s.hold === "metadata"
+          ? [msg.tray_finding()]
+          : s.hold === "paused"
+            ? [count, msg.paused()]
+            : [
+                count,
+                playsNow === undefined
+                  ? ""
+                  : playsNow
+                    ? msg.tray_plays_now({ what: playsNow })
+                    : msg.tray_movie_plays_now(),
+                s.left === undefined ? "" : msg.tray_left({ time: left(s.left) }),
+              ];
+  return {
+    text: parts.filter(Boolean).join(" · "),
+    ratio: s.ratio,
+    waiting: s.hold === "stalled" || s.hold === "drive",
+  };
 };
 
 export const readyWords = (r: Ready) => {

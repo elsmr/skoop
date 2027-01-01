@@ -213,6 +213,8 @@ export const TorrentFile = v.object({
   doneBytes: v.number(),
   // The episode the file holds; the daemon fills it in, a client never does.
   key: v.optional(v.string()),
+  // Where it went in the library, when it was renamed there and is shared from there.
+  movedTo: v.optional(v.string()),
 });
 export type TorrentFile = v.InferOutput<typeof TorrentFile>;
 
@@ -230,6 +232,8 @@ export const Torrent = v.object({
   paused: v.optional(v.boolean()),
   // Handed to the client, which has no metadata for it yet.
   queued: v.optional(v.boolean()),
+  // The drive it downloads to is not connected; it goes on when that is back.
+  driveGone: v.optional(v.boolean()),
   downloadDir: v.string(),
   // Empty until the client has the metadata.
   files: v.array(TorrentFile),

@@ -2,7 +2,7 @@ export { buildAdapters, externalDownloader } from "./adapters";
 export * from "./auth";
 export { replaceFile } from "./files";
 export * from "./db/auth";
-export { ClientAdd, engine as builtinEngine, type Engine } from "./adapters/downloaders/builtin";
+export { ClientAdd, ClientRenamed, engine as builtinEngine, type Engine } from "./adapters/downloaders/builtin";
 export { daemonClient, daemonReason, isDaemonError } from "./adapters/daemon";
 export { isSecureUrl, underTest } from "./adapters/http";
 export {

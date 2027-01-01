@@ -368,6 +368,7 @@
   "swapped_name": "Swapped {name}",
   "could_not_swap": "Could not swap {name}",
   "could_not_load_name": "Could not load {name}",
+  "drive_gone": "Drive not connected",
   "nothing_received_for": "Nothing received for {time}",
   "state_downloading": "Downloading",
   "state_waiting": "Waiting",

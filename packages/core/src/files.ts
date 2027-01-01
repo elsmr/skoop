@@ -22,6 +22,9 @@ export const flush = async (path: string): Promise<void> => {
   await file?.sync().finally(() => file.close());
 };
 
+// The names in a folder; not every filesystem can, and Windows never.
+export const flushDir = (dir: string): Promise<void> => flush(dir).catch(() => {});
+
 // A file mounted into a container by itself cannot be renamed onto (EBUSY), and the folder around
 // it may not be ours to write in.
 const IN_PLACE = new Set<unknown>(process.platform === "win32" ? [] : ["EBUSY", "EACCES", "EPERM", "EROFS"]);

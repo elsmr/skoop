@@ -3,7 +3,7 @@ import { link, mkdir, rename, rm, stat } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { basename, dirname, join, normalize, relative, sep } from "node:path";
 import type { MediaItem, Torrent, TorrentFile } from "@skoop/contract";
-import { flush, patient } from "../files";
+import { flush, flushDir, patient } from "../files";
 import { inSpan } from "../telemetry";
 import { isWithin, key, MOVIE } from "./library";
 import { episodeRelPath, movieRelPath, type Templates } from "../vocabulary/naming";
@@ -284,16 +284,33 @@ const CROSS_DEVICE = ["EXDEV"];
 // falling back on Linux's ambiguous EPERM loses nothing.
 const NO_LINK = ["EXDEV", "EPERM", "ENOTSUP", "EOPNOTSUPP", "EISDIR"];
 
-const place = (strategy: Strategy, m: Move): RA<Strategy> =>
+// How a client renames a file it goes on sharing (Downloader.moveFile).
+export type MoveShared = (m: Move) => RA<void>;
+
+const place = (strategy: Strategy, m: Move, moveShared?: MoveShared): RA<Strategy> =>
   fs(mkdir(dirname(m.dst), { recursive: true })).andThen(() => {
     if (strategy === "move")
       return fs(patient(() => rename(m.src, m.dst)))
         .map((): Strategy => "move")
         .orElse(fallbackOn(CROSS_DEVICE, () => copyThenUnlink(m)));
     if (strategy === "hardlink")
-      return fs(patient(() => link(m.src, m.dst)))
-        .map((): Strategy => "hardlink")
-        .orElse(fallbackOn(NO_LINK, () => copy(m)));
+      return (
+        fs(patient(() => link(m.src, m.dst)))
+          .map((): Strategy => "hardlink")
+          .orElse(
+            fallbackOn(NO_LINK, () =>
+              moveShared
+                ? moveShared(m)
+                    .map((): Strategy => "move")
+                    .orElse(fallbackOn(CROSS_DEVICE, () => copy(m)))
+                : copy(m),
+            ),
+          )
+          // As a copy is: a drive pulled out soon after would keep the name and lose the film.
+          .andThrough((s) =>
+            s === "hardlink" ? fs(flush(m.src).then(() => flushDir(dirname(m.dst)))) : okAsync(undefined),
+          )
+      );
     return copy(m);
   });
 
@@ -319,15 +336,15 @@ export const relation = (src: string, dst: string): RA<Relation> =>
 export type Applied = Move & { strategy: Strategy | "dedupe" | "repaired" | "exists" | "dropped" | "replaced" };
 
 // A span per file: a hardlink is instant, a copy across a mount takes minutes.
-const applyOne = (strategy: Strategy, m: Move): RA<Applied> =>
+const applyOne = (strategy: Strategy, m: Move, moveShared?: MoveShared): RA<Applied> =>
   inSpan("place", { attributes: { "file.path": m.dst, "file.size": Bun.file(m.src).size } }, (span) =>
-    converge(strategy, m).andTee((a) => span.setAttribute("skoop.import.strategy", a.strategy)),
+    converge(strategy, m, moveShared).andTee((a) => span.setAttribute("skoop.import.strategy", a.strategy)),
   );
 // Re-runnable: whatever state a previous, possibly killed, run left behind
 // converges to "source gone, destination complete".
-const converge = (strategy: Strategy, m: Move): RA<Applied> =>
+const converge = (strategy: Strategy, m: Move, moveShared?: MoveShared): RA<Applied> =>
   exists(m.dst).andThen((there) => {
-    if (!there) return place(strategy, m).map((s): Applied => ({ ...m, strategy: s }));
+    if (!there) return place(strategy, m, moveShared).map((s): Applied => ({ ...m, strategy: s }));
     return relation(m.src, m.dst).andThen((rel): RA<Applied> => {
       if (rel === "same")
         return (strategy === "move" ? unlinkSource(m) : okAsync(undefined)).map(() => ({
@@ -345,8 +362,8 @@ const converge = (strategy: Strategy, m: Move): RA<Applied> =>
 
 // Never overwrite: a different file at the destination is the user's.
 // Sequential on purpose: these are multi-GB files on one disk.
-export const applyPlan = (strategy: Strategy, plan: Plan, roots: string[]): RA<Applied[]> => {
+export const applyPlan = (strategy: Strategy, plan: Plan, roots: string[], moveShared?: MoveShared): RA<Applied[]> => {
   const inside = plan.moves.every((m) => roots.some((r) => m.dst !== r && isWithin(m.dst, r)));
   if (!inside) return errAsync(fail(SCOPE, "refusing to write outside library roots"));
-  return traverse(plan.moves, (m) => applyOne(strategy, m));
+  return traverse(plan.moves, (m) => applyOne(strategy, m, moveShared));
 };

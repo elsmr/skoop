@@ -80,7 +80,16 @@ import {
 import type { InFlight } from "./runs";
 import { type FollowDeps, type FollowResult, previewFollow, runFollows } from "./follow";
 import { parseScope, releasableAt, type Scope, scopeText, skipSeason } from "../plan/scope";
-import { type Applied, applyPlan, episodeKeyOf, planImport, type Strategy, videosOf } from "../plan/import";
+import {
+  type Applied,
+  applyPlan,
+  episodeKeyOf,
+  exists,
+  type Plan,
+  planImport,
+  type Strategy,
+  videosOf,
+} from "../plan/import";
 import { type ApplyProgress, apply, type Outcome, placed, type Proposal } from "../plan/organize";
 import { cached, metadataService } from "./metadata";
 import { templatesFrom } from "../vocabulary/naming";
@@ -463,9 +472,24 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   };
   const diskChanged = ({ imdbId }: { imdbId: ImdbId }) => diskWatchers.forEach((on) => on(imdbId));
 
+  // A file moved within the library may be one a client shares from there.
+  const tellClients = (applied: Applied[]): RA<unknown> => {
+    const moves = applied
+      .filter((a) => a.strategy === "move" || a.strategy === "replaced")
+      .map(({ src, dst }) => ({ src, dst }));
+    if (moves.length === 0) return okAsync(undefined);
+    return lift(downloaders()).andThen((all) =>
+      settle(
+        all.flatMap((d) => (d.renamed ? [d.renamed(moves)] : [])),
+        log.failure,
+      ),
+    );
+  };
+
   // Players learn about the new locations; a player being down does not undo the moves.
   const organize = (how: Strategy, proposals: Proposal[], onProgress?: ApplyProgress): RA<Outcome[]> =>
     apply(how, proposals, onProgress)
+      .andThrough((outcomes) => tellClients(outcomes.flatMap((o) => o.applied)))
       .andTee((outcomes) => outcomes.forEach((o) => o.proposal.item && diskChanged(o.proposal.item)))
       .andThrough((outcomes) => {
         const paths = outcomes.flatMap((o) => placed(o).map((a) => a.dst));
@@ -1052,6 +1076,26 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       );
   };
 
+  // A file the client renamed into the library before stays as it is there, also
+  // when it was deleted since: a pack that finishes does not bring it back.
+  const placeAll = (d: Downloader, download: Download, t: Torrent, plan: Plan, root: string): RA<Applied[]> => {
+    const moved = new Map(t.files.flatMap((f) => (f.movedTo ? [[join(t.downloadDir, f.path), f.movedTo]] : [])));
+    const before = plan.moves.flatMap((m): Applied[] => {
+      const dst = moved.get(m.src);
+      return dst === undefined ? [] : [{ src: m.src, dst, strategy: "dedupe" }];
+    });
+    const { moveFile } = d;
+    return ResultAsync.combine([
+      traverse(before, (a) => exists(a.dst).map((there) => (there ? [a] : []))),
+      applyPlan(
+        strategy(),
+        { ...plan, moves: plan.moves.filter((m) => !moved.has(m.src)) },
+        [root],
+        moveFile && ((m) => moveFile(download.clientId, m.src, m.dst)),
+      ),
+    ]).map(([kept, applied]) => [...kept.flat(), ...applied]);
+  };
+
   const placeDownload = (d: Downloader, download: Download, t: Torrent): RA<Advanced> =>
     getItem(db, download.imdbId)
       .andThen((item) =>
@@ -1068,7 +1112,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
             return errAsync(
               fail("import", `nothing importable in ${t.name}: ${plan.skipped.map((s) => s.reason).join("; ")}`),
             );
-          return applyPlan(strategy(), plan, [root]).andThen((applied) => {
+          return placeAll(d, download, t, plan, root).andThen((applied) => {
             const paths = applied.map((a) => a.dst);
             const record = () =>
               emit(
@@ -1106,12 +1150,15 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // A show's finished episodes are placed while the rest of its torrent still
   // downloads; the full import at the end finds them in place. `move` would take
   // files from under the client, so it waits for the end.
-  const placeFinished = (download: Download, t: Torrent): RA<Advanced> =>
+  const placeFinished = (d: Downloader, download: Download, t: Torrent): RA<Advanced> =>
     lift(getItem(db, download.imdbId)).andThen((item): RA<Advanced> => {
       if (strategy() === "move" || item?.kind !== "series") return okAsync({ download, rows: [] });
       const finished = t.files.filter(
         (f) =>
-          f.bytes > 0 && f.doneBytes === f.bytes && episodeKeyOf(t.name, join(t.downloadDir, f.path)) !== undefined,
+          f.bytes > 0 &&
+          f.doneBytes === f.bytes &&
+          f.movedTo === undefined &&
+          episodeKeyOf(t.name, join(t.downloadDir, f.path)) !== undefined,
       );
       if (finished.length === 0) return okAsync({ download, rows: [] });
       return destination(download, item, t, finished).andThen((root) => {
@@ -1130,7 +1177,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
             },
           },
           () =>
-            applyPlan(strategy(), { moves, skipped: [] }, [root]).andThen((applied) => {
+            placeAll(d, download, t, { moves, skipped: [] }, root).andThen((applied) => {
               const fresh = applied.map((a) => a.dst);
               const paths = [...download.paths, ...fresh];
               return keepInflight(download, t, applied)
@@ -1167,7 +1214,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
       return importDownload(d, download, t).andThen(({ download: j, rows }) =>
         (t.seeded ? finishDownload(d, j) : okAsync(j)).map((done) => ({ download: done, rows })),
       );
-    if (download.state === "downloading") return placeFinished(download, t);
+    if (download.state === "downloading") return placeFinished(d, download, t);
     if (download.state === "imported" && (t.seeded || strategy() === "move"))
       return finishDownload(d, download).map((j) => ({ download: j, rows: [] }));
     return okAsync({ download, rows: [] });
@@ -1309,7 +1356,10 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
                       .map((j) => {
                         const t = ts.find((x) => x.clientId === j.clientId);
                         if (!t) return vanished(j);
-                        return tick(j, t).andThen((fresh) => (stuck(fresh, t) ? unstick(fresh) : advance(fresh, t, d)));
+                        return tick(j, t).andThen((fresh) => {
+                          if (t.driveGone) return okAsync(fresh);
+                          return stuck(fresh, t) ? unstick(fresh) : advance(fresh, t, d);
+                        });
                       }),
                     log.failure,
                   ),
@@ -1399,7 +1449,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
   // now, so one resumed after hours gets the whole window again.
   const tick = (j: Download, t: Torrent): RA<Download> => {
     const bytes = Math.round(t.progress * (t.sizeBytes ?? 0));
-    return j.state === "downloading" && (bytes > j.progressBytes || t.paused)
+    return j.state === "downloading" && (bytes > j.progressBytes || t.paused || t.driveGone)
       ? lift(markProgress(db, j.id, Math.max(bytes, j.progressBytes)))
       : okAsync(j);
   };
@@ -1409,6 +1459,7 @@ export const pipeline = (config: Config, adapters: Adapters, db: Db, images?: Im
     stuckAfter() > 0 &&
     j.state === "downloading" &&
     !t.paused &&
+    !t.driveGone &&
     !t.downloaded &&
     Temporal.Instant.from(j.progressAt ?? j.createdAt)
       .until(Temporal.Now.instant())

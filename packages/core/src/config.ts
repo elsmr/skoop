@@ -36,7 +36,7 @@ const builtin = v.strictObject({
   per_drive: v.optional(
     doc(
       v.boolean(),
-      "With handoff.strategy hardlink: a title bound for a library folder on another filesystem than download_dir downloads into that folder's hidden .skoop-downloads, so the import hardlinks instead of copying and the files take their space once while seeding. Default: true.",
+      "With handoff.strategy hardlink: a title bound for a library folder on another filesystem than download_dir downloads into that folder's hidden .skoop-downloads, so the import hardlinks instead of copying and the files take their space once while seeding. On a drive without hardlinks (exFAT, FAT) the file is renamed into the library and seeded from there. Default: true.",
     ),
   ),
   listen_port: v.optional(
@@ -239,7 +239,7 @@ const Raw = v.strictObject({
         strategy: v.optional(
           doc(
             v.picklist(["hardlink", "copy", "move"]),
-            "hardlink: library and seeding copy share one inode; a copy where that cannot be (another drive, FAT or exFAT). copy: always. move: stop seeding at import.",
+            "hardlink: library and seeding copy share one inode; where that cannot be (another drive, FAT or exFAT), see clients.builtin.per_drive, else a copy. copy: always. move: stop seeding at import.",
           ),
           "hardlink",
         ),

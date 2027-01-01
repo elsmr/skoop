@@ -321,7 +321,9 @@ const start = (
     );
 
   // In-process torrent edges are hooks without the curl round-trip.
-  const onEdge = (key: string, event: HookEvent) =>
+  const onEdge = (key: string, event: HookEvent | "file") => {
+    // Of a pack, which may be on a drive that is not watched.
+    if (event === "file") return trigger();
     void inSpan("engine event", { attributes: { "skoop.torrent": key, "skoop.hook": event } }, () =>
       pl.onHook("builtin", key, event),
     )
@@ -330,6 +332,7 @@ const start = (
         echo();
       })
       .orTee((f) => log.error("engine event failed", { key, event, scope: f.scope, err: f.message }));
+  };
 
   return server.asyncAndThen((srv) =>
     dirs.andThen((ds) => {

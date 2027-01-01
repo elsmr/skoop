@@ -1738,6 +1738,9 @@
             "queued": {
               "type": "boolean"
             },
+            "driveGone": {
+              "type": "boolean"
+            },
             "downloadDir": {
               "type": "string"
             },
@@ -5411,6 +5414,9 @@
         "queued": {
           "type": "boolean"
         },
+        "driveGone": {
+          "type": "boolean"
+        },
         "downloadDir": {
           "type": "string"
         },
@@ -5446,6 +5452,9 @@
           "type": "number"
         },
         "key": {
+          "type": "string"
+        },
+        "movedTo": {
           "type": "string"
         }
       },

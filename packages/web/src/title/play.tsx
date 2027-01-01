@@ -180,7 +180,7 @@ export const HeroActions = ({
   // Where the user left off in what the play button opens.
   partway?: { position: number; duration: number | null };
   // How far the title's downloads are, and why they are not moving.
-  download?: { ratio: number; hold?: "metadata" | "paused" | "stalled" };
+  download?: { ratio: number; hold?: "drive" | "metadata" | "paused" | "stalled" };
   // The episode the play button opens.
   next?: string;
   busy?: string;
@@ -326,7 +326,13 @@ export const HeroActions = ({
         </Button>
       ) : primary === "downloading" || primary === "waiting" ? (
         <Button size="lg" variant="secondary" className={cn(lg, FILLED, "max-sm:w-full")} onClick={on.downloads}>
-          {primary === "waiting" ? stalledWords() : download?.hold === "paused" ? msg.paused() : msg.downloading()}
+          {download?.hold === "drive"
+            ? msg.drive_gone()
+            : primary === "waiting"
+              ? stalledWords()
+              : download?.hold === "paused"
+                ? msg.paused()
+                : msg.downloading()}
           {download && download.hold !== "metadata" && (
             <>
               <span className="font-normal tabular-nums">{percent(download.ratio)}</span>

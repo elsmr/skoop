@@ -88,8 +88,10 @@ const TOKENS_RE =
 export const VIDEO_EXT = new Set(["mkv", "mp4", "avi", "m4v", "mov", "wmv", "ts", "webm", "mpg", "mpeg"]);
 export const SUBTITLE_EXT = new Set(["srt", "sub", "ass", "ssa", "vtt", "idx"]);
 export const extOf = (path: string) => extname(path).slice(1).toLowerCase();
-export const isVideo = (path: string) => VIDEO_EXT.has(extOf(path));
-export const isSubtitle = (path: string) => SUBTITLE_EXT.has(extOf(path));
+// What macOS keeps beside each file on a drive without room for its attributes (exFAT).
+const isAppleDouble = (path: string) => /(^|[\\/])\._[^\\/]*$/.test(path);
+export const isVideo = (path: string) => VIDEO_EXT.has(extOf(path)) && !isAppleDouble(path);
+export const isSubtitle = (path: string) => SUBTITLE_EXT.has(extOf(path)) && !isAppleDouble(path);
 
 // Providers name genres differently (TMDB "Science Fiction", OMDB "Sci-Fi",
 // TV lists "Action & Adventure"); one vocabulary so a filter matches across them.

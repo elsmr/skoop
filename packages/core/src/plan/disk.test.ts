@@ -98,11 +98,10 @@ test("hardlinks: within one filesystem yes, into a missing folder no, no probe l
   expect(await readdir(join(root, "dl"))).toEqual([]);
 });
 
-test("perDriveDir: the engine's own dir when the import hardlinks from it, the root's folder when it would copy, unless the root cannot hardlink at all", () => {
-  expect(perDriveDir("/dl", at("/same", { costless: true }), true)).toBe("/dl");
-  expect(perDriveDir("/dl", at("/other"), true)).toBe(join("/other", PER_DRIVE));
-  expect(perDriveDir("/dl", at("/exfat"), false)).toBe("/dl");
-  expect(perDriveDir("/dl", undefined, true)).toBe("/dl");
+test("perDriveDir: the engine's own dir when the import takes no space from it, else the root's folder", () => {
+  expect(perDriveDir("/dl", at("/same", { costless: true }))).toBe("/dl");
+  expect(perDriveDir("/dl", at("/other"))).toBe(join("/other", PER_DRIVE));
+  expect(perDriveDir("/dl", undefined)).toBe("/dl");
 });
 
 test("downloadDirFor: off reads nothing and keeps the engine's dir; on, a root on its filesystem keeps it too", async () => {

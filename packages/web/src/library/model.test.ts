@@ -39,6 +39,7 @@ const active = (o: {
   sizeBytes?: number;
   paused?: boolean;
   queued?: boolean;
+  driveGone?: boolean;
   progressAt?: string;
   files?: ReturnType<typeof file>[];
 }): DownloadRow =>
@@ -56,6 +57,7 @@ const active = (o: {
       sizeBytes: o.sizeBytes,
       paused: o.paused,
       queued: o.queued,
+      driveGone: o.driveGone,
       files: o.files ?? [],
     },
   }) as unknown as DownloadRow;
@@ -99,6 +101,7 @@ test("paused and waiting on metadata read as such, not as stalled", () => {
   const old = new Date(NOW - 600_000).toISOString();
   expect(cardStatus(titleWith(active({ paused: true, progressAt: old })), NOW)).toMatchObject({ hold: "paused" });
   expect(cardStatus(titleWith(active({ queued: true, progressAt: old })), NOW)).toMatchObject({ hold: "metadata" });
+  expect(cardStatus(titleWith(active({ driveGone: true, progressAt: old })), NOW)).toMatchObject({ hold: "drive" });
 });
 
 const hevc = { files: 1, video: ["hevc"] } as MediaSummary;

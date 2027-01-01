@@ -63,7 +63,7 @@
             "move"
           ],
           "type": "string",
-          "description": "hardlink: library and seeding copy share one inode; a copy where that cannot be (another drive, FAT or exFAT). copy: always. move: stop seeding at import.",
+          "description": "hardlink: library and seeding copy share one inode; where that cannot be (another drive, FAT or exFAT), see clients.builtin.per_drive, else a copy. copy: always. move: stop seeding at import.",
           "default": "hardlink"
         },
         "seed_ratio": {
@@ -902,7 +902,7 @@
             },
             "per_drive": {
               "type": "boolean",
-              "description": "With handoff.strategy hardlink: a title bound for a library folder on another filesystem than download_dir downloads into that folder's hidden .skoop-downloads, so the import hardlinks instead of copying and the files take their space once while seeding. Default: true."
+              "description": "With handoff.strategy hardlink: a title bound for a library folder on another filesystem than download_dir downloads into that folder's hidden .skoop-downloads, so the import hardlinks instead of copying and the files take their space once while seeding. On a drive without hardlinks (exFAT, FAT) the file is renamed into the library and seeded from there. Default: true."
             },
             "listen_port": {
               "type": "number",

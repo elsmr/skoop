@@ -186,7 +186,7 @@ export type CardStatus =
       rate: number;
       // Seconds to go at the current rate.
       left?: number;
-      hold?: "metadata" | "paused" | "stalled";
+      hold?: "drive" | "metadata" | "paused" | "stalled";
     }
   | { kind: "indexing"; ratio?: number; count: number };
 const STALL_MS = 120_000;
@@ -234,13 +234,15 @@ export const cardStatus = (t: Title, now = Date.now()): CardStatus | undefined =
       ratio,
       rate,
       left: known && rate > 0 ? (total - done) / rate : undefined,
-      hold: dl.every((j) => j.torrent?.queued)
-        ? "metadata"
-        : dl.every((j) => j.torrent?.paused)
-          ? "paused"
-          : rate === 0 && quiet > STALL_MS
-            ? "stalled"
-            : undefined,
+      hold: dl.every((j) => j.torrent?.driveGone)
+        ? "drive"
+        : dl.every((j) => j.torrent?.queued)
+          ? "metadata"
+          : dl.every((j) => j.torrent?.paused)
+            ? "paused"
+            : rate === 0 && quiet > STALL_MS
+              ? "stalled"
+              : undefined,
     };
   }
   const ix = t.indexing.filter((x) => x.state === "pending");

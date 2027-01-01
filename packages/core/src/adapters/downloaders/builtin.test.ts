@@ -1,10 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdir, mkdtemp, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HookEvent, Torrent } from "@skoop/contract";
-import { PIECE, posix, torrentFor, unwrap } from "../../test";
-import { engine, peerLook } from "./builtin";
+import { bencode, PIECE, posix, torrentFor, unwrap } from "../../test";
+import { patient } from "../../files";
+import { PER_DRIVE } from "../../plan/disk";
+import { type Engine, engine, peerLook } from "./builtin";
 import { keyOf } from "./torrent";
 
 // Without `bun run build:rqbit` (or on too old a glibc) the engine is unavailable, not broken.
@@ -75,7 +77,7 @@ else {
   });
 
   test("downloads from a peer, reports files and ratio, fires downloaded then seeded", async () => {
-    const events: [string, HookEvent][] = [];
+    const events: [string, HookEvent | "file"][] = [];
     const unwatch = eng.watch((k, e) => events.push([k, e]), 200);
     const key = unwrap(await eng.add(release, { seedRatio: 0 }));
     expect(key).toBe(infoHash);
@@ -184,6 +186,192 @@ else {
     silent.stop(true);
   }, 20_000);
 
+  // Until `ok` of the engine's only torrent, for at most `ms`.
+  const seen = async (e: Engine, ok: (t: Torrent | undefined) => boolean, ms = 20_000) => {
+    const deadline = Date.now() + ms;
+    const look = async (): Promise<Torrent | undefined> => {
+      const [t] = unwrap(await e.list());
+      return ok(t) || Date.now() > deadline ? t : (await Bun.sleep(100), look());
+    };
+    return look();
+  };
+  // Fetches the file from the engine on `from` alone.
+  const fetchedFrom = async (from: number) => {
+    const dir = await mkdtemp(join(tmpdir(), "skoop-other-"));
+    const other = await rqbit.create(dir, { disableDht: true, enableUpnp: false, listenPort: 0 });
+    const id = await other.addTorrentBuffer(Buffer.from(bytes), { initialPeers: [`127.0.0.1:${from}`] });
+    const deadline = Date.now() + 15_000;
+    const done = async (): Promise<boolean> =>
+      (await other.getTorrentStats(id))?.finished || (Date.now() < deadline && (await Bun.sleep(100), done()));
+    const got = await done();
+    await other.stop();
+    return got && Buffer.compare(await Bun.file(join(dir, "blob.bin")).bytes(), data) === 0;
+  };
+
+  test("moveFile: a file renamed into the library is shared from there, also after a restart, and stays when the torrent goes", async () => {
+    const root = await mkdtemp(join(tmpdir(), "skoop-drive-"));
+    const state = await mkdtemp(join(tmpdir(), "skoop-state-"));
+    const dir = join(root, PER_DRIVE);
+    const inLibrary = join(root, "Blob (2020).bin");
+    const ports = [port(), port()] as const;
+    const first = unwrap(await engine({ download_dir: state, listen_port: ports[0] }, state));
+    unwrap(await first.add(release, { seedRatio: 5, dir }));
+    expect((await seen(first, (t) => t?.downloaded === true))?.downloaded).toBe(true);
+
+    unwrap(await first.moveFile(infoHash, join(dir, "blob.bin"), inLibrary));
+    expect(await readdir(dir)).toEqual([".skoop-drive"]);
+    expect(unwrap(await first.list())[0]?.files).toEqual([
+      { path: "blob.bin", bytes: data.length, doneBytes: data.length, movedTo: inLibrary },
+    ]);
+    expect(await fetchedFrom(ports[0])).toBe(true);
+    await first.stop();
+
+    const second = unwrap(await engine({ download_dir: state, listen_port: ports[1] }, state));
+    unwrap(await second.restore(release, { seedRatio: 5, dir }));
+    expect(await seen(second, (t) => t?.downloaded === true)).toMatchObject({ downloaded: true, progress: 1 });
+    expect(await fetchedFrom(ports[1])).toBe(true);
+    expect(await readdir(dir)).toEqual([".skoop-drive"]);
+
+    const renamed = join(root, "Blob.bin");
+    await rename(inLibrary, renamed);
+    unwrap(await second.renamed([{ src: inLibrary, dst: renamed }]));
+    expect(unwrap(await second.list())[0]?.files[0]?.movedTo).toBe(renamed);
+    unwrap(await second.remove(infoHash, true));
+    expect(Buffer.compare(await Bun.file(renamed).bytes(), data)).toBe(0);
+    await second.stop();
+  }, 90_000);
+
+  test("moveFile: a file deleted from the library, or replaced, is not fetched again nor written over", async () => {
+    const root = await mkdtemp(join(tmpdir(), "skoop-drive-"));
+    const state = await mkdtemp(join(tmpdir(), "skoop-state-"));
+    const dir = join(root, PER_DRIVE);
+    const inLibrary = join(root, "Blob (2020).bin");
+    const first = unwrap(await engine({ download_dir: state, listen_port: port() }, state));
+    unwrap(await first.add(release, { seedRatio: 5, dir }));
+    await seen(first, (t) => t?.downloaded === true);
+    unwrap(await first.moveFile(infoHash, join(dir, "blob.bin"), inLibrary));
+    await first.stop();
+
+    const mine = new Uint8Array(data.length).fill(7);
+    await writeFile(inLibrary, mine);
+    const second = unwrap(await engine({ download_dir: state, listen_port: port() }, state));
+    unwrap(await second.restore(release, { seedRatio: 5, dir }));
+    await Bun.sleep(1_500);
+    expect(Buffer.compare(await Bun.file(inLibrary).bytes(), mine)).toBe(0);
+    await second.stop();
+
+    await rm(inLibrary);
+    const third = unwrap(await engine({ download_dir: state, listen_port: port() }, state));
+    unwrap(await third.restore(release, { seedRatio: 5, dir }));
+    expect(unwrap(await third.list())).toEqual([]);
+    await Bun.sleep(500);
+    expect((await readdir(root, { recursive: true })).map(posix).toSorted()).toEqual([
+      PER_DRIVE,
+      `${PER_DRIVE}/.skoop-drive`,
+    ]);
+    await third.stop();
+  }, 60_000);
+
+  test("a pack on a drive: names it can't have are changed and found again after a restart, a file that appeared is not replaced, and one edited in the library does not stop the rest", async () => {
+    const root = await mkdtemp(join(tmpdir(), "skoop-drive-"));
+    const state = await mkdtemp(join(tmpdir(), "skoop-state-"));
+    const dir = join(root, PER_DRIVE);
+    // Without padding: the two files share a piece.
+    const [one, two] = [data.slice(0, PIECE + 1_000), data.slice(0, 50_000)];
+    const pieces = Buffer.concat([one, two]);
+    const info = {
+      files: [
+        { length: one.length, path: ["E01: What?.bin"] },
+        { length: two.length, path: ["E02.nfo"] },
+      ],
+      name: "Odd: pack?",
+      "piece length": PIECE,
+      pieces: Buffer.concat(
+        [0, 1].map((i) => new Bun.CryptoHasher("sha1").update(pieces.subarray(i * PIECE, (i + 1) * PIECE)).digest()),
+      ),
+    };
+    const torrent = Buffer.from(bencode({ info }));
+    const hash = new Bun.CryptoHasher("sha1").update(bencode(info)).digest("hex");
+    const src = await mkdtemp(join(tmpdir(), "skoop-src-"));
+    const from = await rqbit.create(src, { disableDht: true, enableUpnp: false, listenPort: 0 });
+    const safeSrc = join(src, "Odd_ pack_");
+    await mkdir(safeSrc);
+    await writeFile(join(safeSrc, "E01_ What_.bin"), one);
+    await writeFile(join(safeSrc, "E02.nfo"), two);
+    await from.waitUntilInitialized(await from.addTorrentBuffer(torrent, { overwrite: true, safeNames: true }));
+    const odd = {
+      indexer: "test",
+      title: "odd",
+      magnet: `magnet:?xt=urn:btih:${hash}&x.pe=127.0.0.1:${from.listenPort}`,
+    };
+    const names = async () => (await readdir(join(dir, "Odd_ pack_"))).toSorted();
+
+    const first = unwrap(await engine({ download_dir: state, listen_port: port() }, state));
+    unwrap(await first.add(odd, { seedRatio: 5, dir }));
+    expect((await seen(first, (t) => t?.downloaded === true))?.downloaded).toBe(true);
+    expect(await names()).toEqual(["E01_ What_.bin", "E02.nfo"]);
+    await first.stop();
+
+    const second = unwrap(await engine({ download_dir: state, listen_port: port() }, state));
+    unwrap(await second.restore(odd, { seedRatio: 5, dir }));
+    expect((await seen(second, (t) => t?.downloaded === true))?.downloaded).toBe(true);
+    expect(await names()).toEqual(["E01_ What_.bin", "E02.nfo"]);
+    const inLibrary = join(root, "One.bin");
+    await writeFile(inLibrary, "mine");
+    const whole = join(dir, "Odd_ pack_", "E01_ What_.bin");
+    expect(await second.moveFile(hash, whole, inLibrary)).toBeErr();
+    expect(await Bun.file(inLibrary).text()).toBe("mine");
+    await rm(inLibrary);
+    unwrap(await second.moveFile(hash, whole, inLibrary));
+    await second.stop();
+
+    const edited = one.slice();
+    edited[edited.length - 1] = (edited.at(-1) ?? 0) ^ 1;
+    await writeFile(inLibrary, edited);
+    const third = unwrap(await engine({ download_dir: state, listen_port: port() }, state));
+    unwrap(await third.restore(odd, { seedRatio: 5, dir }));
+    expect((await seen(third, (t) => t?.downloaded === true))?.downloaded).toBe(true);
+    expect(Buffer.compare(await Bun.file(inLibrary).bytes(), edited)).toBe(0);
+    expect(await names()).toEqual(["E02.nfo"]);
+    await Promise.all([third.stop(), from.stop()]);
+  }, 90_000);
+
+  test("a drive that is gone: its download waits, nothing is made in its place, and it goes on when the drive is back", async () => {
+    const mnt = await mkdtemp(join(tmpdir(), "skoop-drive-"));
+    const state = await mkdtemp(join(tmpdir(), "skoop-state-"));
+    const [root, away] = [join(mnt, "usb"), join(mnt, "away")];
+    await mkdir(root);
+    const dir = join(root, PER_DRIVE);
+    const first = unwrap(await engine({ download_dir: state, listen_port: port() }, state));
+    unwrap(await first.add(release, { seedRatio: 5, dir }));
+    await seen(first, (t) => t?.downloaded === true);
+    // Lets go of the files, without which Windows does not rename the folder they are in.
+    unwrap(await first.remove(infoHash, false));
+    await first.stop();
+
+    await patient(() => rename(root, away));
+    await mkdir(root);
+    const second = unwrap(await engine({ download_dir: state, listen_port: port() }, state));
+    unwrap(await second.restore(release, { seedRatio: 5, dir }));
+    expect(unwrap(await second.list())).toMatchObject([{ clientId: infoHash, driveGone: true }]);
+    unwrap(await second.restore(release, { seedRatio: 5, dir }));
+    expect(await readdir(root)).toEqual([]);
+
+    await rm(root, { recursive: true });
+    await rename(away, root);
+    expect(await seen(second, (t) => t?.downloaded === true)).toMatchObject({ downloaded: true });
+
+    // While it runs. Windows does not let go of a folder with open files.
+    if (process.platform !== "win32") {
+      await rename(root, away);
+      expect(await seen(second, (t) => t?.driveGone === true)).toMatchObject({ driveGone: true, progress: 1 });
+      await rename(away, root);
+      await seen(second, (t) => !t?.driveGone && t?.downloaded === true);
+      expect(await second.open(infoHash, "blob.bin").map((f) => f.size)).toBeOk(data.length);
+    }
+    await second.stop();
+  }, 60_000);
+
   test("pause: reported on the torrent, undone by resume, refused for a queued entry", async () => {
     expect(await eng.pause(infoHash, true)).toBeErr();
     unwrap(await eng.add(release, { seedRatio: 0 }));
@@ -214,6 +402,8 @@ else {
     await writeFile(join(seedDir, "pack", "one.bin"), files[0]?.data ?? new Uint8Array());
     await seeder.waitUntilInitialized(await seeder.addTorrentBuffer(Buffer.from(pack.bytes), { overwrite: true }));
     const magnet = `magnet:?xt=urn:btih:${pack.infoHash}&tr=${encodeURIComponent(announce)}&x.pe=127.0.0.1:${seedPort}`;
+    const events: [string, string][] = [];
+    const unwatch = eng.watch((k, e) => events.push([k, e]), 50);
     expect(await eng.add({ indexer: "test", title: "pack", magnet }, { seedRatio: 0 })).toBeOk(pack.infoHash);
 
     const deadline = Date.now() + 20_000;
@@ -224,6 +414,9 @@ else {
       return settled();
     };
     const t = await settled();
+    await Bun.sleep(200);
+    unwatch();
+    expect(events).toEqual([[pack.infoHash, "file"]]);
 
     expect(t?.files.map((f) => ({ ...f, path: posix(f.path) }))).toEqual([
       { path: "pack/one.bin", bytes: PIECE + 1_000, doneBytes: PIECE + 1_000 },

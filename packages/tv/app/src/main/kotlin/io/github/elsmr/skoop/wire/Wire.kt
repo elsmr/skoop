@@ -356,6 +356,7 @@ data class DownloadRowTorrent(
   val seeded: Boolean,
   val paused: Boolean? = null,
   val queued: Boolean? = null,
+  val driveGone: Boolean? = null,
   val downloadDir: String,
   val files: List<DownloadFile>,
 )
@@ -1126,6 +1127,7 @@ data class Torrent(
   val seeded: Boolean,
   val paused: Boolean? = null,
   val queued: Boolean? = null,
+  val driveGone: Boolean? = null,
   val downloadDir: String,
   val files: List<TorrentFile>,
 )
@@ -1136,6 +1138,7 @@ data class TorrentFile(
   val bytes: Double,
   val doneBytes: Double,
   val key: String? = null,
+  val movedTo: String? = null,
 )
 
 @Serializable data class TorznabIndexerSchema(val url: String, val api_key: String)

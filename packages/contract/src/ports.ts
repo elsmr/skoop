@@ -66,6 +66,11 @@ export type Downloader = {
   // `path` as the torrent's `files` list it. A `background` reader's pieces come
   // after every other reader's.
   open?(clientId: string, path: string, opts?: { background?: boolean }): RA<TorrentReader>;
+  // Renames a whole file of the torrent, `src` by its path on disk, and goes on sharing it
+  // from `dst`, which `remove` then leaves alone.
+  moveFile?(clientId: string, src: string, dst: string): RA<void>;
+  // Files of the library got another name; some may be there by `moveFile`.
+  renamed?(moves: { src: string; dst: string }[]): RA<void>;
   hook(hookUrl: string): Hook;
   downloadDir(): RA<string>;
   test(): Promise<Check>;

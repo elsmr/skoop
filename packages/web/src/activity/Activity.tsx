@@ -134,14 +134,16 @@ const quality = (j: DownloadRow) =>
     j.quality.hdr !== "sdr" ? j.quality.hdr.toUpperCase().replace("+", " + ") : "",
   ].filter((q) => q !== undefined && q !== "");
 const speed = (j: DownloadRow) =>
-  j.torrent?.queued
-    ? msg.tray_finding()
-    : j.torrent?.paused
-      ? msg.paused()
-      : mbs(j.torrent?.rateDown) ||
-        msg.nothing_received_for({
-          time: left(Math.max(0, (Date.now() - Date.parse(j.progressAt ?? j.createdAt)) / 1000)),
-        });
+  j.torrent?.driveGone
+    ? msg.drive_gone()
+    : j.torrent?.queued
+      ? msg.tray_finding()
+      : j.torrent?.paused
+        ? msg.paused()
+        : mbs(j.torrent?.rateDown) ||
+          msg.nothing_received_for({
+            time: left(Math.max(0, (Date.now() - Date.parse(j.progressAt ?? j.createdAt)) / 1000)),
+          });
 
 const reannounce = async (j: DownloadRow) => {
   await downloads.reannounce(j.id).match(
