@@ -1,5 +1,12 @@
 # skoop
 
+## 0.8.1
+
+### Patch Changes
+
+- Updated dependencies [e058bd5]
+  - @skoop/web@0.5.1
+
 ## 0.8.0
 
 ### Minor Changes
