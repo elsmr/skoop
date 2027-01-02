@@ -53,7 +53,7 @@ The following are optional:
 ### Docker Compose
 
 The image includes ffmpeg. TV discovery and Cast use mDNS, which needs host networking, so use Docker
-on Linux and the binary on a Mac.
+on Linux and the desktop app on a Mac or Windows.
 
 ```sh
 git clone https://github.com/elsmr/skoop && cd skoop
@@ -95,17 +95,6 @@ bun run build            # → packages/cli/dist/skoop, one binary with the web 
 install -m 755 packages/cli/dist/skoop ~/.local/bin/
 skoop init               # library folders, an indexer, the owner account, the daemon as a user service
 ```
-
-### Release binaries
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/elsmr/skoop/main/packaging/install.sh | sh
-```
-
-This installs the newest server release's tarball into `~/.local/bin`. Server releases
-(`server-v<version>`) carry Linux tarballs for `x64` and `arm64`, an experimental
-`skoop-windows-x64.zip` and a multi-arch image on ghcr.io (`packaging/release.sh`).
-On macOS, the desktop app brings the server.
 
 ### Is it really Skoop?
 

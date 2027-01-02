@@ -240,25 +240,21 @@ per commit; the message says what is true afterwards, not what was done.
 
 ## Releases
 
-`packaging/release.sh [version]` builds three binaries (Linux `x64` and `arm64`, and an
-experimental `windows-x64` zip) and `SHA256SUMS` into `packages/cli/dist/release`, cross-compiled
-on whatever host runs it once `packages/rqbit` holds all three targets' addons (the workflow builds
-each on its own runner).
-
 Four components have their own version, changelog and release: the server `skoop`
-(`packages/cli`: binaries, image), the web app `@skoop/web`, the desktop app
+(`packages/cli`: the Docker image), the web app `@skoop/web`, the desktop app
 `@skoop/desktop` and the TV app `@skoop/tv`. A PR that should ship adds a changeset: `bunx
 changeset`, pick each component it changes, then patch, minor or major, and write the line that
 goes in that package's `CHANGELOG.md`. The web app ships inside the server and the server inside
-the desktop app, so a web changeset patch-bumps both, and a server one the desktop app. Changesets gather on main; merging releases nothing.
+the desktop app, so a web changeset patch-bumps both, and a server one the desktop app.
+Changesets gather on main; merging releases nothing.
 
-`gh workflow run release.yml` (or "Run workflow" on GitHub) releases everything that is waiting: it runs `packaging/version.sh`
-(`changeset version`, then which versions moved), commits the bumps to main as `dev: release
+`gh workflow run release.yml` (or "Run workflow" on GitHub) releases everything that is waiting: it
+runs `packaging/version.sh` (`changeset version`, then which versions moved), commits the bumps to main as `dev: release
 server 0.1.4, web 0.1.1` and publishes a release per moved component:
 
-- `server-v<version>`: every binary, `SHA256SUMS` and the ghcr.io image tagged with
-  the version and `:latest`; its notes add the web app's when it moved. The only release marked
-  the repository's latest, so `install.sh` finds it.
+- `server-v<version>`: the image on ghcr.io and Docker Hub, tagged with the version and `:latest`,
+  in every variant. The release itself has no files; its notes add the web app's when it moved. The
+  only release marked the repository's latest.
 - `tv-v<version>`: `skoop-tv.apk`, signed with the `SKOOP_TV_KEYSTORE` secret, its versionCode
   from the TV version. Its APK also replaces the one on the rolling `tv-latest` release.
   The bundle goes to internal testing on Google Play; there is no key for that, Google Cloud trusts
@@ -272,10 +268,9 @@ is unsigned (ad hoc on macOS). In the workflow both are secrets, the first one t
 A new certificate makes macOS ask again for what it had granted the app, so keep a copy of the key.
 
 With `-f component=tv -f version=x.y.z` it builds that one component and publishes only with
-`-f publish=true`. To test each channel without publishing anything:
+`-f publish=true`. To test the image without publishing anything:
 
 ```sh
-packaging/release.sh                                          # the tarballs; run a Linux one under debian:trixie-slim to check it
 docker run -d -p 5000:5000 registry:2                         # a throwaway registry, then the multi-arch image against it:
 docker buildx build --platform linux/amd64,linux/arm64 --push -t localhost:5000/skoop:dev .
 ```

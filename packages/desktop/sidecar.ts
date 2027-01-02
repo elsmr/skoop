@@ -6,7 +6,6 @@
 // cargo-xwin, Homebrew's llvm, lld and nsis on PATH:
 //   bun sidecar.ts x86_64-pc-windows-msvc && bun deps.ts x86_64-pc-windows-msvc &&
 //   bunx @tauri-apps/cli@2 build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis --config tauri.bundle.conf.json
-// SKOOP_SIDECAR=<path> takes a binary built elsewhere (the release's own).
 import { $ } from "bun";
 
 const BUN_TARGETS: Record<string, string> = {
@@ -28,15 +27,11 @@ const exe = triple.includes("windows") ? ".exe" : "";
 const dir = import.meta.dir;
 const out = `${dir}/binaries/skoop-${triple}${exe}`;
 const cli = `${dir}/../cli`;
-const given = process.env.SKOOP_SIDECAR;
 await $`mkdir -p ${dir}/binaries`;
-await (given
-  ? $`cp ${given} ${out}`
-  : triple === host
-    ? $`bun run --cwd ${dir}/../.. build && cp ${cli}/dist/skoop${exe} ${out}`
-    : $`bun run --cwd ${dir}/../.. build:web && bun build --compile --minify --target=${target} src/main.ts --outfile ${out}`.cwd(
-        cli,
-      ));
-// One built elsewhere has it already.
-if (exe && !given) await $`bun windows-version.ts ${out}`.cwd(cli);
+await (triple === host
+  ? $`bun run --cwd ${dir}/../.. build && cp ${cli}/dist/skoop${exe} ${out}`
+  : $`bun run --cwd ${dir}/../.. build:web && bun build --compile --minify --target=${target} src/main.ts --outfile ${out}`.cwd(
+      cli,
+    ));
+if (exe) await $`bun windows-version.ts ${out}`.cwd(cli);
 console.log(out);
